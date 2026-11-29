@@ -1,0 +1,21 @@
+# Python virtual environments & caches
+.venv/
+.venv-gpu/
+__pycache__/
+*.py[cod]
+
+# Large offline GPU raw dumps (keep web caches in git, exclude raw multi-GB dumps)
+pemfc-lbm-v2/gpu_results/
+
+# Compiled binaries & build artifacts
+*.exe
+*.obj
+*.exp
+*.lib
+*.pdb
+
+# Node & OS clutter
+node_modules/
+.DS_Store
+Thumbs.db
+*.log

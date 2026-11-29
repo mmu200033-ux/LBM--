@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PEMFC 多尺度离散体素 LBM 演示平台 (V2)</title>
+  <link rel="stylesheet" href="src/ui/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.min.js",
+      "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js"
+    }
+  }
+  </script>
+</head>
+<body data-ready="false">
+  <!-- Scheme A Hairline Topbar -->
+  <header id="topbar">
+    <div class="brand">
+      <div class="brand-mark">LB</div>
+      <h1>PEMFC 多尺度离散体素 LBM 工作台</h1>
+      <span class="brand-sep"></span>
+      <span class="chem-badge">PEMFC · T=75°C · RH=100% · η=0.30V</span>
+    </div>
+
+    <div class="segmented" id="model-tabs" role="tablist" aria-label="模型尺度切换">
+      <button class="seg-btn active" data-model="overview">总览 (1:1 比例)</button>
+      <button class="seg-btn" data-model="ptl">GDL + MPL (PTL)</button>
+      <button class="seg-btn" data-model="cl">CL (5 nm)</button>
+    </div>
+
+    <div class="top-right">
+      <select id="size-preset" aria-label="网格尺寸档位">
+        <option value="demo" selected>演示尺寸</option>
+        <option value="paper">论文/大尺寸</option>
+      </select>
+      <label class="seed-label">种子 <input type="number" id="inp-seed" value="42" min="1" max="9999" style="width:58px;"></label>
+      <button class="btn" id="btn-regen">重新重构</button>
+      <button class="btn" id="btn-import-gpu" title="导入 pemfc_coupled_lbm.cu (.json+.bin) 或 mass_transfer.cu (Concentration*.dat)">导入 GPU 结果</button>
+      <input type="file" id="inp-gpu-files" multiple accept=".json,.bin,.dat" hidden>
+      <button class="btn accent" id="btn-export" title="导出与课题组 CUDA 代码一致的 .dat 文件">导出 .dat</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Upper Tier: 01 Discrete 3D Voxel Grid + 02 D3Q7 Inspector -->
+    <section class="tier-top">
+      <!-- 01 Three-Dimensional Discrete Voxel Lattice -->
+      <div class="panel" id="panel-01">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span class="panel-index">01</span>
+            <h2 id="p01-title">三维离散体素格点 · 总览</h2>
+            <div class="segmented" id="vmode-tabs" style="margin-left:4px;">
+              <button class="seg-btn active" data-vmode="build">构建</button>
+              <button class="seg-btn" data-vmode="step" id="btn-mode-step" disabled title="在 GDL+MPL / CL 分区模型中可进入 5×5×5 局部 6 子步剖析">时间步</button>
+            </div>
+          </div>
+          <div class="grid-meta" id="grid-meta">加载中...</div>
+        </div>
+
+        <div class="stage-wrap">
+          <canvas id="voxel-canvas"></canvas>
+          <svg class="cad-overlay" id="voxel-cad-svg" aria-hidden="true"></svg>
+
+          <!-- Top-Left Cutaway Controls -->
+          <div class="stage-top-left" id="clip-panel">
+            <div class="clip-card">
+              <div class="clip-row"><span>X 切</span><input type="range" id="clip-x" min="0.15" max="1" step="0.02" value="1"><span id="clip-x-val">100%</span></div>
+              <div class="clip-row"><span>Y 切</span><input type="range" id="clip-y" min="0.15" max="1" step="0.02" value="1"><span id="clip-y-val">100%</span></div>
+              <div class="clip-row"><span>Z 切</span><input type="range" id="clip-z" min="0.15" max="1" step="0.02" value="1"><span id="clip-z-val">100%</span></div>
+            </div>
+          </div>
+
+          <!-- Top-Right Camera Presets -->
+          <div class="stage-top-right">
+            <button class="btn sm" data-cam="iso">等轴测</button>
+            <button class="btn sm" data-cam="front">正面</button>
+            <button class="btn sm" data-cam="top">俯视</button>
+            <button class="btn sm" data-cam="side">侧面</button>
+          </div>
+
+          <!-- Bottom Bar: Interactive Phase Legend + Physical Scale Ruler -->
+          <div class="stage-bottom-bar">
+            <div class="phase-legend" id="phase-legend"></div>
+
+            <div class="scale-card" id="scale-card">
+              <div class="scale-head">
+                <span id="scale-title">真实厚度比例尺</span>
+                <code id="scale-ratio">GDL:MPL:CL:PEM = 20:3:1:1.5</code>
+              </div>
+              <div class="ratio-bar" id="ratio-bar">
+                <div class="rseg plate" title="双极板 100μm"></div>
+                <div class="rseg gdl" title="GDL 200μm"></div>
+                <div class="rseg mpl" title="MPL 30μm"></div>
+                <div class="rseg cl" title="CL 10μm"></div>
+                <div class="rseg pem" title="PEM 15μm"></div>
+              </div>
+              <div class="scale-ticks" id="scale-ticks">
+                <span>极板 100μm</span><span>GDL 200μm</span><span>MPL 30μm</span><span>CL 10μm</span><span>PEM 15μm</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Build Stepper & Playback Controls -->
+        <div class="build-controls" id="build-controls">
+          <div class="stepper-row" id="stage-stepper"></div>
+          <div class="transport-row">
+            <div class="transport-left">
+              <button class="btn primary sm" id="btn-build-play">▶ 播放构建</button>
+              <button class="btn sm" id="btn-build-step">⏭ 下一阶段</button>
+              <button class="btn sm" id="btn-build-all">显示全部</button>
+              <label class="speed-label">速度 <input type="range" id="rng-speed" min="0.5" max="3" step="0.5" value="1"><span id="val-speed">1.0×</span></label>
+            </div>
+            <div class="caption-text" id="build-caption">点击三维体素格点可在右侧 02 区查看相信息与 6 邻域状态。</div>
+          </div>
+        </div>
+
+        <!-- 6-Substep Micro-Anatomy Controls (visible in "时间步" mode on GDL/MPL/CL) -->
+        <div class="build-controls" id="step-controls" hidden>
+          <div class="stepper-row" id="substep-stepper"></div>
+          <div class="transport-row">
+            <div class="transport-left">
+              <button class="btn primary sm" id="btn-micro-play">▶ 播放子步</button>
+              <button class="btn sm" id="btn-micro-sub">⏭ 下一子步</button>
+              <button class="btn sm" id="btn-micro-10">⏩ +10 完整步</button>
+              <button class="btn sm" id="btn-micro-reset">↺ 重置</button>
+              <span class="timeline-readout" id="micro-step-readout">步 t = 0</span>
+            </div>
+            <div class="caption-text" id="micro-caption">5×5×5 局部格点实时 6 子步解剖：观察 D3Q7 分布球迁移、固壁反弹、共轭界面与 B-V 消耗。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 02 Seven-Direction Distribution Inspector (D3Q7) -->
+      <aside class="panel" id="panel-02">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span class="panel-index">02</span>
+            <h2>七方向分布函数 (D3Q7)</h2>
+          </div>
+          <span class="phase-tag" id="insp-phase">—</span>
+        </div>
+
+        <div class="insp-body">
+          <div class="notice-banner" id="insp-overview-notice">
+            当前为<strong>总览模型（Δx = 2.5 μm）</strong>：MPL/CL 为均匀化体素。点击顶栏 <strong>GDL + MPL (PTL) / CL</strong> 可进入对应分区精细模型。
+          </div>
+
+          <div class="coord-bar">
+            <div class="coord-inputs">
+              x <input type="number" id="sel-x" min="0" value="40">
+              y <input type="number" id="sel-y" min="0" value="40">
+              z <input type="number" id="sel-z" min="0" value="28">
+            </div>
+            <button class="btn sm" id="btn-pick-sample" title="跳到典型界面格点">定位界面点</button>
+          </div>
+
+          <div class="macro-grid">
+            <div class="macro-box"><label>格点精度 Δx</label><span id="m-dx">2.5 μm</span></div>
+            <div class="macro-box"><label id="m-dp-label">局部孔径 d_p</label><span id="m-dp">—</span></div>
+            <div class="macro-box"><label>弛豫时间 τ</label><span id="m-tau">—</span></div>
+            <div class="macro-box"><label>扩散系数 D</label><span id="m-d">—</span><small>×10⁻⁶ m²/s</small></div>
+          </div>
+
+          <svg id="d3q7-stencil" class="stencil-svg" viewBox="0 0 288 198"></svg>
+
+          <table class="dist-table">
+            <caption id="dist-caption">M1 阶段：已识别 6 邻域界面类型</caption>
+            <thead>
+              <tr><th>方向</th><th>权重</th><th>子步前</th><th>子步后</th><th>邻域状态</th></tr>
+            </thead>
+            <tbody id="dist-rows"></tbody>
+          </table>
+        </div>
+      </aside>
+    </section>
+
+    <!-- Bottom Tier: 03 Multi-Species LBM Field Analysis (Row A Layout) -->
+    <section class="panel" id="panel-03">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <span class="panel-index">03</span>
+          <h2>三维多物理场 LBM 全模型体渲染（排法 A）</h2>
+        </div>
+        <div class="grid-meta" id="p03-meta">WebGL2 三维体渲染 · 四场耦合稳态 / 孔隙氧气扩散瞬态</div>
+      </div>
+
+      <div class="field-tabs-bar">
+        <div class="species-tabs" id="species-tabs" role="tablist" aria-label="传输物质切换"></div>
+        <div class="slice-controls">
+          <label><input type="checkbox" id="chk-03-solids" checked> 显示固相</label>
+          <label>固相不透明度 <input type="range" id="rng-03-solid-op" min="0" max="1" step="0.05" value="0.35" style="width:74px;" aria-label="固相不透明度"><span id="val-03-solid-op" style="font-family:var(--mono); min-width:30px;">35%</span></label>
+          <label><input type="checkbox" id="chk-03-slice"> 剖面切片</label>
+          <select id="sel-03-axis" aria-label="切片轴">
+            <option value="x">X 切片</option>
+            <option value="y" selected>Y 切片</option>
+            <option value="z">Z 切片</option>
+          </select>
+          <input type="range" id="rng-03-pos" min="0" max="79" value="40" aria-label="切片位置">
+          <span id="val-03-pos" style="font-family:var(--mono); min-width:24px;">40</span>
+          <button class="btn sm" id="btn-03-reset">复位视角</button>
+        </div>
+      </div>
+
+      <div class="timeline-bar" id="o2-timeline-bar">
+        <div class="timeline-left">
+          <div class="segmented" id="fmode-tabs">
+            <button class="seg-btn active" data-fmode="steady">稳态四场</button>
+            <button class="seg-btn" data-fmode="transient" id="btn-fmode-transient">传递瞬态</button>
+            <button class="seg-btn" data-fmode="twophase" id="btn-fmode-twophase" hidden>液态水两相流 (液滴)</button>
+          </div>
+          <div id="transient-controls" style="display:flex;align-items:center;gap:8px;flex:1;" hidden>
+            <button class="btn primary sm" id="btn-03-play">▶ 播放演化</button>
+            <input type="range" id="rng-03-frame" min="0" max="1" value="0" aria-label="物种瞬态时间步">
+            <select id="sel-03-speed" aria-label="回放倍速" style="border:1px solid var(--border);border-radius:4px;padding:2px 5px;background:var(--surface-sub);font-family:var(--mono);font-size:11px;">
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1.0×</option>
+              <option value="2">2.0×</option>
+            </select>
+          </div>
+          <span class="timeline-readout" id="val-03-time">加载四场稳态结果...</span>
+        </div>
+        <span class="case-pill" id="case-pill">四场耦合：T=348K · RH=90% · 守恒误差 < 0.1%</span>
+      </div>
+
+      <div class="tier-bottom-body">
+        <div class="field-stage">
+          <canvas id="field-canvas"></canvas>
+          <svg class="cad-overlay" id="field-cad-svg" aria-hidden="true"></svg>
+          <div class="field-status-pill" id="field-status-pill"></div>
+        </div>
+
+        <div class="field-right">
+          <div class="field-info-card" id="field-info-card"></div>
+          <svg id="profile-svg" class="profile-svg" viewBox="0 0 288 148"></svg>
+          <div class="diag-grid">
+            <div class="diag-box"><label>总格点数</label><span id="d-voxels">—</span></div>
+            <div class="diag-box"><label>孔隙率 ε</label><span id="d-por">—</span></div>
+            <div class="diag-box"><label>表面面片</label><span id="d-quads">—</span></div>
+            <div class="diag-box"><label id="d-deff-lbl">有效扩散 D_eff</label><span id="d-deff">—</span></div>
+            <div class="diag-box"><label id="d-flux-lbl">电流密度 i</label><span id="d-flux">—</span></div>
+            <div class="diag-box"><label id="d-err-lbl">传质阻力 R_O2</label><span id="d-err">—</span></div>
+          </div>
+          <div class="colorbar-card" id="colorbar-card">
+            <div class="colorbar-head">
+              <span id="cb-title">O₂ 浓度色阶对照</span>
+              <code id="cb-unit">mol/m³</code>
+            </div>
+            <div class="colorbar-bar" id="cb-bar"></div>
+            <div class="colorbar-ticks" id="cb-ticks">
+              <span>0.00 (低)</span><span>1.84</span><span>3.68</span><span>5.51</span><span>7.35 (高)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 Interactive Polarization Curve & Loss Breakdown (Complete PEMFC Operating Laws) -->
+    <section class="panel" id="panel-04">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <span class="panel-index">04</span>
+          <h2>PEMFC 极化曲线（I–V）、功率密度与四项电压损失拆解</h2>
+          <button class="btn primary sm" id="btn-pol-play" style="margin-left:6px;">▶ 播放加载过程</button>
+        </div>
+        <div class="grid-meta" id="p04-meta">点击任意工况点或播放加载过程，上方 03 区四场三维分布与粒子流同步联动</div>
+      </div>
+
+      <div class="pol-body" id="pol-body">
+        <div class="pol-left">
+          <svg id="iv-curve-svg" class="iv-svg" viewBox="0 0 520 210"></svg>
+        </div>
+        <div class="pol-right">
+          <div class="op-point-buttons" id="op-point-buttons"></div>
+          <div class="loss-card" id="loss-card">
+            <div class="loss-title">
+              <span>电压损失精确拆解（E_rev → 输出端电压 V_cell）</span>
+              <code>E_rev = V_cell + η_act + η_H+ + η_e- + η_conc</code>
+            </div>
+            <div class="loss-bar" id="loss-breakdown-bar"></div>
+            <div class="loss-legend" id="loss-breakdown-legend"></div>
+          </div>
+          <div class="regime-note" id="op-regime-note">正在加载极化曲线工况点...</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span id="footer-spec">模型：<strong>总览 Δx = 2.5 μm</strong></span>
+    <span>导出格式：<strong>z → y → x（与 mass_transfer.cu / MPL重构.cu / gdl（xin）.c 索引一致）</strong></span>
+  </footer>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,90 @@
+{
+  "operatingCase": {
+    "name": "PEMFC 常规高湿空气阴极工况 (T=75°C, RH=100%, P_O2=21.3 kPa, η=0.30 V)",
+    "T_K": 348,
+    "RH": 1,
+    "P_atm": 1.4,
+    "P_O2_kPa": 21.28,
+    "cIn_mol_m3": 7.354,
+    "eta_V": 0.3,
+    "bulkD_m2_s": 0.0000284,
+    "Hi": 1.5,
+    "kis_m_s": 0.01,
+    "i0_A_m2": 0.0015,
+    "cRef_mol_m3": 40,
+    "molarMass_kg_mol": 0.032,
+    "seed": 42,
+    "size": "demo"
+  },
+  "models": {
+    "gdl": {
+      "mode": "pure-diffusion",
+      "steps": 600,
+      "deffSteps": 600,
+      "stepsPerSec": 65.7,
+      "dEffRatio": 0.4989,
+      "dEffPhys": 0.00001417,
+      "tortuosity": 1.43,
+      "balanceError": 0.296,
+      "inletC": 7.354,
+      "outletC": 4.6
+    },
+    "mpl": {
+      "mode": "pure-diffusion",
+      "steps": 600,
+      "deffSteps": 600,
+      "stepsPerSec": 91.1,
+      "geomRatio": 0.2332,
+      "knudsenFactor": 0.458,
+      "dEffRatio": 0.1068,
+      "dEffPhys": 0.000003033,
+      "tortuosity": 2.06,
+      "balanceError": 0.1477,
+      "inletC": 5.8,
+      "outletC": 3.6
+    },
+    "cl": {
+      "mode": "diffusion-reaction",
+      "steps": 4000,
+      "deffSteps": 1200,
+      "timeNs": 40,
+      "stepsPerSec": 85,
+      "dEffRatio": 0.0322,
+      "dEffPhys": 9.152e-7,
+      "inletCurrentAcm2": 279.173,
+      "rxnCurrentAcm2": 2.339,
+      "balanceError": 0.9916,
+      "rO2Local": 121.3,
+      "reactiveCount": 7165,
+      "avgPoreNm": 44.2,
+      "poreMidC": 3.35,
+      "ionMidC": 0.21
+    },
+    "overview": {
+      "mode": "stack-homogenized",
+      "steps": 1800,
+      "timeMs": 0.99,
+      "stepsPerSec": 28.5,
+      "dEffRatioGDL": 0.4989,
+      "dEffRatioMPL": 0.1068,
+      "dEffRatioCL": 0.0322,
+      "dEffPhys": 0.00001417,
+      "inletCurrentAcm2": 13.703,
+      "rxnCurrentAcm2": 2.325,
+      "balanceError": 0.8303,
+      "rO2Local": 122.1,
+      "underChannelClC": 0.88,
+      "underRibClC": 0.82,
+      "ribDropPct": 7.1
+    },
+    "ptl": {
+      "mode": "composite-diffusion",
+      "steps": 950,
+      "inletC": 7.354,
+      "outletC": 1.18,
+      "porosityGdl": 0.7172,
+      "porosityMpl": 0.4907
+    }
+  },
+  "lastRunSeconds": 12.6
+}

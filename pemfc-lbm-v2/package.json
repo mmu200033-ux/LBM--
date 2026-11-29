@@ -1,0 +1,12 @@
+{
+  "name": "pemfc-lbm-v2",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PEMFC Multi-Scale Discrete Voxel LBM Demonstration Platform (Overview + GDL/MPL/CL RVE, Scheme A UI).",
+  "scripts": {
+    "serve": "node tools/serve.mjs",
+    "export": "node tools/export-dat.mjs",
+    "test": "node --test test"
+  }
+}

@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PEMFC 全链路孔尺度 LBM 仿真实验室 · 流道 → GDL → MPL → CL</title>
+  <link rel="stylesheet" href="src/ui/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.min.js",
+      "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js"
+    }
+  }
+  </script>
+</head>
+<body data-ready="false">
+  <!-- Full-bleed WebGL2 Studio Stage -->
+  <div id="viewport-wrap">
+    <canvas id="webgl-canvas"></canvas>
+  </div>
+
+  <!-- 3D Projected Layer Callouts -->
+  <div id="stage-overlay">
+    <div class="zone-pill" id="lbl-channel">流道 &amp; 脊板 <small>D3Q19</small></div>
+    <div class="zone-pill" id="lbl-gdl">气体扩散层 GDL <small>碳纤维</small></div>
+    <div class="zone-pill" id="lbl-mpl">微孔层 MPL <small>疏水碳黑</small></div>
+    <div class="zone-pill cl" id="lbl-cl">催化层 CL <small>三场耦合 MRT</small></div>
+    <div class="zone-pill" id="lbl-pem">质子交换膜 PEM <small>H⁺ 源</small></div>
+  </div>
+
+  <!-- Top Floating Navigation & Simulation Transport Bar -->
+  <header id="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <h1>PEMFC 全链路孔尺度 LBM 仿真</h1>
+      <span class="brand-badge">O₂ + 4H⁺ + 4e⁻ → 2H₂O · D3Q19 + D3Q7 MRT</span>
+    </div>
+
+    <div class="segmented" role="tablist" aria-label="仿真视角模式">
+      <button class="seg-btn active" data-mode="multilayer">全链路多物理场</button>
+      <button class="seg-btn" data-mode="micro">微观格点剖析 (D3Q7)</button>
+    </div>
+
+    <div class="transport-bar">
+      <span class="live-pill" id="live-step">初始化求解器...</span>
+      <button class="btn primary" id="btn-play">⏸ 暂停</button>
+      <button class="btn" id="btn-step" title="推进 4 个耦合宏观步">⏭ 步进</button>
+      <button class="btn" id="btn-reset" title="重置浓度与电势场">↺ 重置</button>
+      <button class="btn icon" id="toggle-left" title="展开/收起左侧参数栏">☰</button>
+      <button class="btn icon" id="toggle-right" title="展开/收起右侧分析栏">📊</button>
+    </div>
+  </header>
+
+  <!-- Left Glass Control Panel -->
+  <aside id="left-panel" class="side-panel">
+    <div class="panel-scroll">
+      <div id="multilayer-controls">
+        <!-- 1. Field & Visual Layer Controls -->
+        <section class="section-card">
+          <div class="section-title">物理场与 3D 表现 <span class="tag">实时切换</span></div>
+          <div class="pill-grid">
+            <button class="field-pill active" data-field="o2">O₂ 氧气浓度</button>
+            <button class="field-pill" data-field="rxn">反应热点 i_loc</button>
+            <button class="field-pill" data-field="phiM">质子电势 φ_m</button>
+            <button class="field-pill" data-field="phiS">电子电势 φ_s</button>
+            <button class="field-pill" data-field="eta">局部过电势 η</button>
+            <button class="field-pill" data-field="vel">流道/GDL 流速</button>
+          </div>
+          <div class="hint-text" id="field-desc"></div>
+
+          <div class="toggle-grid">
+            <label class="toggle-chip"><input type="checkbox" id="chk-volume" checked> 3D 体积云</label>
+            <label class="toggle-chip"><input type="checkbox" id="chk-slice" checked> 高清剖面切片</label>
+            <label class="toggle-chip"><input type="checkbox" id="chk-particles" checked> O₂ 分子流粒子</label>
+            <label class="toggle-chip"><input type="checkbox" id="chk-hotspots" checked> 反应发光脉冲</label>
+          </div>
+
+          <div class="ctrl-row">
+            <div class="ctrl-head"><span>爆炸分层间距 (Explode)</span><span class="ctrl-val" id="val-explode">18%</span></div>
+            <input type="range" id="rng-explode" min="0" max="1" step="0.02" value="0.18">
+          </div>
+
+          <div class="ctrl-row">
+            <div class="ctrl-head">
+              <span>剖面切片</span>
+              <div class="inline-row">
+                <select id="sel-slice-axis"><option value="y" selected>水平 Y 面</option><option value="z">纵向 Z 面</option></select>
+                <span class="ctrl-val" id="val-slice-pos">12</span>
+              </div>
+            </div>
+            <input type="range" id="rng-slice-pos" min="0" max="23" step="1" value="12">
+          </div>
+
+          <div class="ctrl-row">
+            <div class="ctrl-head"><span>3D 结构 Y 剖切</span><span class="ctrl-val" id="val-cut-y">100%</span></div>
+            <input type="range" id="rng-cut-y" min="0.2" max="1" step="0.02" value="1">
+          </div>
+
+          <div class="ctrl-row">
+            <div class="ctrl-head"><span>3D 结构 Z 剖切</span><span class="ctrl-val" id="val-cut-z">100%</span></div>
+            <input type="range" id="rng-cut-z" min="0.2" max="1" step="0.02" value="1">
+          </div>
+
+          <div class="ctrl-row">
+            <div class="ctrl-head"><span>CL 逐阶段重构演示</span><span class="ctrl-val" id="val-cl-build">完整结构</span></div>
+            <input type="range" id="rng-cl-build" min="0.05" max="1" step="0.01" value="1">
+          </div>
+
+          <div class="layer-chips">
+            <label class="layer-chip" data-layer="channel"><input type="checkbox" checked><span class="dot" style="background:#64748b"></span>流道/脊</label>
+            <label class="layer-chip" data-layer="gdl"><input type="checkbox" checked><span class="dot" style="background:#94a3b8"></span>GDL纤维</label>
+            <label class="layer-chip" data-layer="mpl"><input type="checkbox" checked><span class="dot" style="background:#475569"></span>MPL碳黑</label>
+            <label class="layer-chip" data-layer="clCarbon"><input type="checkbox" checked><span class="dot" style="background:#64748b"></span>CL碳球</label>
+            <label class="layer-chip" data-layer="clPt"><input type="checkbox" checked><span class="dot" style="background:#fbbf24"></span>铂 Pt</label>
+            <label class="layer-chip" data-layer="clIonomer"><input type="checkbox" checked><span class="dot" style="background:#38bdf8"></span>离聚物</label>
+            <label class="layer-chip" data-layer="pem"><input type="checkbox" checked><span class="dot" style="background:#0ea5e9"></span>质子膜</label>
+          </div>
+        </section>
+      </div>
+
+      <!-- 2. Real-time Operating Parameters -->
+      <section class="section-card">
+        <div class="section-title">实时电化学工况 <span class="tag">即时重算</span></div>
+
+        <div class="ctrl-row">
+          <div class="ctrl-head"><span>外加阴极过电势 η_app</span><span class="ctrl-val" id="val-eta">0.34 V</span></div>
+          <input type="range" id="rng-eta" min="0.05" max="0.62" step="0.01" value="0.34">
+        </div>
+
+        <div class="ctrl-row">
+          <div class="ctrl-head"><span>相对湿度 RH (调控 κ_m, D_I)</span><span class="ctrl-val" id="val-rh">90%</span></div>
+          <input type="range" id="rng-rh" min="0.25" max="1.00" step="0.05" value="0.90">
+        </div>
+
+        <div class="ctrl-row">
+          <div class="ctrl-head"><span>电池温度 T</span><span class="ctrl-val" id="val-temp">348 K</span></div>
+          <input type="range" id="rng-temp" min="313" max="363" step="1" value="348">
+        </div>
+
+        <div class="ctrl-row">
+          <div class="ctrl-head"><span>入口 O₂ 浓度 c_in (mol/m³)</span><span class="ctrl-val" id="val-cin">7.35</span></div>
+          <input type="range" id="rng-cin" min="2.0" max="15.0" step="0.25" value="7.35">
+        </div>
+
+        <div class="ctrl-row">
+          <div class="ctrl-head"><span>流道入口流速 u_in (lu)</span><span class="ctrl-val" id="val-vel">0.08</span></div>
+          <input type="range" id="rng-vel" min="0.02" max="0.14" step="0.01" value="0.08">
+        </div>
+      </section>
+
+      <!-- 3. Microstructure Reconstruction Parameters -->
+      <section class="section-card">
+        <div class="section-title">电极微观结构重构 <span class="tag">论文算法</span></div>
+
+        <div class="ctrl-row">
+          <div class="ctrl-head"><span>GDL 碳纤维孔隙率</span><span class="ctrl-val" id="val-gdl-por">72%</span></div>
+          <input type="range" id="rng-gdl-por" min="0.55" max="0.85" step="0.02" value="0.72">
+        </div>
+
+        <div class="ctrl-row">
+          <div class="ctrl-head"><span>CL 催化层孔隙率</span><span class="ctrl-val" id="val-cl-por">40%</span></div>
+          <input type="range" id="rng-cl-por" min="0.30" max="0.55" step="0.02" value="0.40">
+        </div>
+
+        <div class="ctrl-row">
+          <div class="ctrl-head"><span>Pt/C 载量质量比</span><span class="ctrl-val" id="val-ptc">0.60</span></div>
+          <input type="range" id="rng-ptc" min="0.20" max="1.00" step="0.05" value="0.60">
+        </div>
+
+        <div class="ctrl-row">
+          <div class="ctrl-head"><span>I/C 离聚物质量比</span><span class="ctrl-val" id="val-ic">0.45</span></div>
+          <input type="range" id="rng-ic" min="0.25" max="0.90" step="0.05" value="0.45">
+        </div>
+
+        <div class="inline-row" style="justify-content:space-between; margin-top:2px;">
+          <label class="inline-row" style="font-size:11.5px; color:#cbd5e1;">
+            种子 <input type="number" id="inp-seed" value="42" min="1" max="9999" style="width:66px;">
+          </label>
+          <button class="btn amber" id="btn-regen">重新重构 3D 电极</button>
+        </div>
+        <div class="hint-text" id="struct-stats">正在构建三维多层电极...</div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Right Glass Analytics & Micro-Inspector Panel -->
+  <aside id="right-panel" class="side-panel">
+    <div class="panel-scroll">
+      <!-- Multi-Layer Diagnostics View -->
+      <div id="analytics-panel-content" class="panel-stack">
+        <section class="section-card">
+          <div class="section-title">色阶标尺 <span class="tag" id="colorbar-title">O₂ 浓度场</span></div>
+          <div class="colorbar-bar" id="colorbar-bar"></div>
+          <div class="colorbar-ticks">
+            <span>0.00</span>
+            <span>中值</span>
+            <span id="cb-max">7.35</span>
+          </div>
+        </section>
+
+        <section class="section-card">
+          <div class="section-title">实时电化学遥测 <span class="tag">CL 三场耦合</span></div>
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">反应电流密度</div>
+              <div class="kpi-val amber"><span id="kpi-current">0.000</span><span class="kpi-unit">A/cm²</span></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">CL 入口 O₂ 通量</div>
+              <div class="kpi-val cyan"><span id="kpi-inlet">0.000</span><span class="kpi-unit">A/cm²</span></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">平均局部过电势 η</div>
+              <div class="kpi-val teal"><span id="kpi-eta">0.340</span><span class="kpi-unit">V</span></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">质子电导率 κ_m</div>
+              <div class="kpi-val"><span id="kpi-kappa">0.00</span><span class="kpi-unit">S/m</span></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">活性三相点 (Pt-I)</div>
+              <div class="kpi-val"><span id="kpi-sites">0</span><span class="kpi-unit">格点</span></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">通量平衡误差</div>
+              <div class="kpi-val"><span id="kpi-err">0.0%</span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section-card">
+          <div class="section-title">全电池沿程 O₂ 浓度剖面 <span class="tag">mol/m³</span></div>
+          <svg id="chart-o2" class="chart-svg" viewBox="0 0 316 148"></svg>
+        </section>
+
+        <section class="section-card">
+          <div class="section-title">催化层电势与反应速率分布 <span class="tag">φ_m · φ_s · i_loc</span></div>
+          <svg id="chart-cl" class="chart-svg" viewBox="0 0 316 142"></svg>
+        </section>
+      </div>
+
+      <!-- Microscopic D3Q7 LBM Substep Anatomy Panel -->
+      <div id="micro-panel-content" class="panel-stack" hidden>
+        <section class="section-card">
+          <div class="section-title">D3Q7 微观 6 子步解剖 <span class="tag" id="micro-step-badge">步 0</span></div>
+          <div class="substep-grid" id="micro-stepper"></div>
+          <div class="inline-row" style="justify-content:space-between;">
+            <button class="btn primary" id="micro-step-btn" style="flex:1; justify-content:center;">⏭ 执行下一子步</button>
+            <button class="btn" id="micro-play">▶ 自动步进</button>
+          </div>
+          <div class="formula-box" id="micro-formula"></div>
+        </section>
+
+        <section class="section-card">
+          <div class="section-title">
+            选中 CL 格点
+            <span class="brand-badge" id="micro-phase-tag" style="font-size:10px;">离聚物</span>
+          </div>
+          <div class="inline-row" style="justify-content:space-between;">
+            <label>x <input type="number" id="micro-x" min="1" max="38" value="8" style="width:52px;"></label>
+            <label>y <input type="number" id="micro-y" min="0" max="23" value="12" style="width:52px;"></label>
+            <label>z <input type="number" id="micro-z" min="0" max="23" value="12" style="width:52px;"></label>
+          </div>
+          <div class="kpi-grid" style="grid-template-columns: repeat(3, 1fr);">
+            <div class="kpi-card"><div class="kpi-label">c(O₂)</div><div class="kpi-val cyan" style="font-size:12.5px;" id="m-c">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">φ_m (V)</div><div class="kpi-val" style="font-size:12.5px;" id="m-phim">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">φ_s (V)</div><div class="kpi-val" style="font-size:12.5px;" id="m-phis">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">η_loc (V)</div><div class="kpi-val amber" style="font-size:12.5px;" id="m-eta">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">弛豫 τ</div><div class="kpi-val" style="font-size:12.5px;" id="m-tau">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">i_loc</div><div class="kpi-val teal" style="font-size:12.5px;" id="m-rxn">0</div></div>
+          </div>
+          <svg id="micro-stencil" class="chart-svg" viewBox="0 0 316 208"></svg>
+          <table class="dist-table">
+            <thead>
+              <tr><th>方向</th><th>子步前</th><th>子步后</th><th>Δ</th><th>界面状态</th></tr>
+            </thead>
+            <tbody id="micro-dist-rows"></tbody>
+          </table>
+        </section>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom Floating Camera Presets Dock -->
+  <nav id="bottom-dock" aria-label="相机视角预设">
+    <button class="cam-btn active" data-cam="overview">全电池总览</button>
+    <button class="cam-btn" data-cam="channel-gdl">流道 &amp; GDL</button>
+    <button class="cam-btn" data-cam="mpl">MPL 过渡层</button>
+    <button class="cam-btn" data-cam="cl">催化层 CL</button>
+    <div class="dock-divider"></div>
+    <button class="cam-btn" data-cam="section">俯视剖面</button>
+  </nav>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

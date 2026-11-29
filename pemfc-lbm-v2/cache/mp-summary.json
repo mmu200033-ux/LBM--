@@ -1,0 +1,217 @@
+{
+  "operatingCase": {
+    "T": 348,
+    "RH": 0.9,
+    "P_atm": 1.4,
+    "seed": 42,
+    "size": "demo"
+  },
+  "models": {
+    "gdl": {
+      "dEffRatio": 0.4959,
+      "dEffPhys": 0.00001408,
+      "tortuosity": 1.44,
+      "sigmaEff": 394.4,
+      "sigmaEffRatio": 0.0394,
+      "o2BalErr": 0.00003588808377959856,
+      "eBalErr": 5.592285586451265e-7,
+      "wallSec": 3
+    },
+    "mpl": {
+      "dEffRatio": 0.106,
+      "dEffPhys": 0.000003011,
+      "tortuosity": 2.07,
+      "sigmaEff": 964,
+      "sigmaEffRatio": 0.1928,
+      "o2BalErr": 0.00002278717539117462,
+      "eBalErr": 9.910296164468354e-8,
+      "wallSec": 1.4
+    },
+    "cl": {
+      "dEffO2Ratio": 0.015577587060841643,
+      "dEffO2Phys": 4.4240347252790263e-7,
+      "sigmaEff": 511.9,
+      "points": [
+        {
+          "id": "low",
+          "label": "低载",
+          "vCell": 0.8204,
+          "currentAcm2": 0.365,
+          "powerWcm2": 0.3,
+          "rO2Local": 823.5,
+          "protonDropMv": 30.14,
+          "maxBalErr": 0.0301
+        },
+        {
+          "id": "mid-low",
+          "label": "轻中载",
+          "vCell": 0.7449,
+          "currentAcm2": 0.927,
+          "powerWcm2": 0.691,
+          "rO2Local": 324.4,
+          "protonDropMv": 36.29,
+          "maxBalErr": 0.0156
+        },
+        {
+          "id": "rated",
+          "label": "额定工况",
+          "vCell": 0.6494,
+          "currentAcm2": 1.929,
+          "powerWcm2": 1.253,
+          "rO2Local": 156,
+          "protonDropMv": 41.53,
+          "maxBalErr": 0.0153
+        },
+        {
+          "id": "high",
+          "label": "高载",
+          "vCell": 0.5542,
+          "currentAcm2": 2.928,
+          "powerWcm2": 1.622,
+          "rO2Local": 102.8,
+          "protonDropMv": 53.93,
+          "maxBalErr": 0.00403
+        },
+        {
+          "id": "peak",
+          "label": "峰值功率",
+          "vCell": 0.4581,
+          "currentAcm2": 3.723,
+          "powerWcm2": 1.705,
+          "rO2Local": 80.8,
+          "protonDropMv": 78.26,
+          "maxBalErr": 0.00698
+        },
+        {
+          "id": "limiting",
+          "label": "浓差水淹",
+          "vCell": 0.36,
+          "currentAcm2": 4.343,
+          "powerWcm2": 1.563,
+          "rO2Local": 69.3,
+          "protonDropMv": 111.05,
+          "maxBalErr": 0.0589
+        }
+      ],
+      "wallSec": 60.6
+    },
+    "overview": {
+      "points": [
+        {
+          "id": "low",
+          "label": "低载",
+          "regime": "活化极化区",
+          "vCell": 0.8951,
+          "currentAcm2": 0.044,
+          "powerWcm2": 0.039,
+          "ribO2DropPct": 0.2,
+          "maxSw": 0,
+          "maxBalErr": 0.0000195,
+          "losses": {
+            "etaAct": 0.2782,
+            "etaOhmProton": 0.0011,
+            "etaOhmElectron": 0.0023,
+            "etaConc": 0.0002
+          }
+        },
+        {
+          "id": "mid-low",
+          "label": "轻中载",
+          "regime": "欧姆区前段",
+          "vCell": 0.8164,
+          "currentAcm2": 0.252,
+          "powerWcm2": 0.206,
+          "ribO2DropPct": 0.9,
+          "maxSw": 0.0005,
+          "maxBalErr": 0.0038,
+          "losses": {
+            "etaAct": 0.3398,
+            "etaOhmProton": 0.0065,
+            "etaOhmElectron": 0.013,
+            "etaConc": 0.0013
+          }
+        },
+        {
+          "id": "rated",
+          "label": "额定工况",
+          "regime": "欧姆区最佳效率",
+          "vCell": 0.725,
+          "currentAcm2": 0.762,
+          "powerWcm2": 0.552,
+          "ribO2DropPct": 6.7,
+          "maxSw": 0.373,
+          "maxBalErr": 0.00162,
+          "losses": {
+            "etaAct": 0.3874,
+            "etaOhmProton": 0.0192,
+            "etaOhmElectron": 0.0392,
+            "etaConc": 0.0062
+          }
+        },
+        {
+          "id": "high",
+          "label": "高载",
+          "regime": "欧姆/水淹过渡",
+          "vCell": 0.6248,
+          "currentAcm2": 1.243,
+          "powerWcm2": 0.777,
+          "ribO2DropPct": 38.8,
+          "maxSw": 0.6467,
+          "maxBalErr": 0.0019,
+          "losses": {
+            "etaAct": 0.419,
+            "etaOhmProton": 0.0343,
+            "etaOhmElectron": 0.064,
+            "etaConc": 0.0349
+          }
+        },
+        {
+          "id": "peak",
+          "label": "峰值功率",
+          "regime": "最大输出功率点",
+          "vCell": 0.5395,
+          "currentAcm2": 1.369,
+          "powerWcm2": 0.739,
+          "ribO2DropPct": 54,
+          "maxSw": 0.6467,
+          "maxBalErr": 0.0108,
+          "losses": {
+            "etaAct": 0.4444,
+            "etaOhmProton": 0.0513,
+            "etaOhmElectron": 0.0705,
+            "etaConc": 0.0714
+          }
+        },
+        {
+          "id": "limiting",
+          "label": "浓差水淹",
+          "regime": "浓差与水淹极限",
+          "vCell": 0.4362,
+          "currentAcm2": 1.446,
+          "powerWcm2": 0.631,
+          "ribO2DropPct": 71.5,
+          "maxSw": 0.6467,
+          "maxBalErr": 0.0241,
+          "losses": {
+            "etaAct": 0.4727,
+            "etaOhmProton": 0.0705,
+            "etaOhmElectron": 0.0744,
+            "etaConc": 0.1231
+          }
+        }
+      ],
+      "wallSec": 192.9
+    },
+    "ptl": {
+      "dEffRatio": 0.3196,
+      "dEffPhys": 0.000009078,
+      "tortuosity": 2,
+      "sigmaEff": 323.1,
+      "sigmaEffRatio": 0.0323,
+      "o2BalErr": 0.000020835296418541997,
+      "eBalErr": 5.375199278579599e-8,
+      "wallSec": 3.7
+    }
+  },
+  "totalWallSec": 3.8
+}
