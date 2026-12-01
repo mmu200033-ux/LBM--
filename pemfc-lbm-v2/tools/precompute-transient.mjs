@@ -126,6 +126,9 @@ function runTransientEvolution({
   profileLabels,
   cSat = null,
   sinkMode = false,      // true for consumption fields starting from 0 (O₂, H⁺) to enforce M-matrix positivity
+  pureSink = false,      // true forbids ANY positive interior source (guarantees strict 1-way diffusion!)
+  faceG = null,          // optional exact 6*N face conductance array from steady solver
+  gScale = null,         // optional conductance normalization scale
   postTransform = null,  // optional (i, val) => physicalVal (e.g. CL O₂ Henry cTilde/Hi in ionomer)
   timeWarpExp = 2.0,     // smooth physical-time exponent: resolves early front + late asymptotic settling!
 }) {
@@ -166,9 +169,15 @@ function runTransientEvolution({
   const nFree = freeNodes.length;
   const freeIdx = Int32Array.from(freeNodes);
 
-  // Normalize max weight to 1.0 for well-scaled dimensionless PDE time
+  // Normalize max weight (or exact faceG) to ~1.0 for well-scaled dimensionless PDE time
   let maxW = 1e-30;
-  for (let i = 0; i < N; i += 1) if (connected[i] && weight[i] > maxW) maxW = weight[i];
+  if (!faceG) {
+    for (let i = 0; i < N; i += 1) if (connected[i] && weight[i] > maxW) maxW = weight[i];
+  } else if (gScale && gScale > 0) {
+    maxW = gScale;
+  } else {
+    for (let i = 0; i < faceG.length; i += 1) if (faceG[i] > maxW) maxW = faceG[i];
+  }
 
   // Compact symmetric free-to-free graph + exact steady-state RHS + optional M-matrix reaction sink kDiag
   const ffNbr = new Int32Array(nFree * 6);
@@ -179,7 +188,7 @@ function runTransientEvolution({
 
   for (let m = 0; m < nFree; m += 1) {
     const i = freeIdx[m];
-    const wi = weight[i] / maxW;
+    const wi = faceG ? 0 : (weight[i] / maxW);
     const base = m * 6;
     let d = 0;
     let gs = 0;
@@ -188,8 +197,9 @@ function runTransientEvolution({
     for (let k = 0; k < 6; k += 1) {
       const j = nbr[k * N + i];
       if (j < 0 || !connected[j]) continue;
-      const wj = weight[j] / maxW;
-      const g = (2 * wi * wj) / Math.max(1e-30, wi + wj);
+      const g = faceG
+        ? (faceG[k * N + i] / maxW)
+        : ((2 * wi * (weight[j] / maxW)) / Math.max(1e-30, wi + (weight[j] / maxW)));
       if (g <= 0) continue;
       gs += g;
       const mj = globalToFree[j];
@@ -207,7 +217,10 @@ function runTransientEvolution({
     const lapSteady = gs * uStar - freeCouplingSteady - dirCouplingSteady;
     let kSink = 0;
     let rhsVal = dirCouplingSteady + lapSteady;
-    if (sinkMode && lapSteady < 0 && uStar > 1e-12) {
+    if (pureSink) {
+      kSink = (lapSteady < 0 && uStar > 1e-12) ? (-lapSteady / uStar) : 0;
+      rhsVal = dirCouplingSteady;
+    } else if (sinkMode && lapSteady < 0 && uStar > 1e-12) {
       // Move negative consumption term onto LHS diagonal as linear sink k_sink * u (preserves exact steady state!)
       kSink = -lapSteady / uStar;
       rhsVal = dirCouplingSteady;
@@ -627,9 +640,40 @@ async function main() {
     }
   }
 
-  // CL O2 transient: continuous Henry chemical-potential variable cTilde = (IONOMER ? Hi*c : c)
-  // Diffuses from left MPL buffer (x < x0) across 3D CL nanopores & dissolves into ionomer to exact steady state!
+  // CL O2 transient: exact steady conductance (Knudsen + Henry Hi + kis + flooding) + pureSink (strict left->right!)
   let t0 = performance.now();
+  const cNbr = buildNeighbors6(cL, cH, cW, true);
+  const cFaceGO2 = new Float64Array(6 * cN);
+  const clSw = rCl.fields.h2o.saturation;
+  const invKis = 1 / props.kis;
+  const dO2Dry = new Float64Array(cN);
+  for (let i = 0; i < cN; i += 1) {
+    const p = cPh[i];
+    if (p === CL_PHASE.PORE) {
+      const dp = Math.max(1e-6, cl.poreSize?.[i] ?? 4) * cl.dx;
+      const dKn = (1 / 3) * Math.sqrt((8 * 8.314 * props.T) / (Math.PI * 0.032)) * dp;
+      dO2Dry[i] = 1 / (1 / dKn + 1 / props.dO2Bulk);
+    } else if (p === CL_PHASE.IONOMER) dO2Dry[i] = props.dIonomerO2;
+    else if (p === CL_PHASE.BUFFER) dO2Dry[i] = 5.0e-5;
+  }
+  let gSumPore = 0; let gCntPore = 0;
+  for (let i = 0; i < cN; i += 1) {
+    if (!cH2OMask[i]) continue;
+    const ionI = cPh[i] === CL_PHASE.IONOMER;
+    const fI = (!ionI && clSw) ? Math.pow(Math.max(0.08, 1 - clSw[i]), 2.0) : 1.0;
+    const rI = (ionI ? props.Hi : 1.0) * (0.5 * cl.dx) / (dO2Dry[i] * fI);
+    for (let k = 0; k < 6; k += 1) {
+      const j = cNbr[k * cN + i];
+      if (j < 0 || !cH2OMask[j]) continue;
+      const ionJ = cPh[j] === CL_PHASE.IONOMER;
+      const fJ = (!ionJ && clSw) ? Math.pow(Math.max(0.08, 1 - clSw[j]), 2.0) : 1.0;
+      const rJ = (ionJ ? props.Hi : 1.0) * (0.5 * cl.dx) / (dO2Dry[j] * fJ);
+      const rInt = (ionI !== ionJ) ? (props.Hi * invKis) : 0.0;
+      const g = (cl.dx * cl.dx) / (rI + rInt + rJ);
+      cFaceGO2[k * cN + i] = g;
+      if (cPh[i] === CL_PHASE.PORE && cPh[j] === CL_PHASE.PORE) { gSumPore += g; gCntPore += 1; }
+    }
+  }
   const clO2SteadyTilde = new Float64Array(cN);
   const clO2InitTilde = new Float64Array(cN);
   for (let i = 0; i < cN; i += 1) {
@@ -640,11 +684,12 @@ async function main() {
   const clO2Trans = runTransientEvolution({
     L: cL, H: cH, W: cW, activeMask: cH2OMask, dirMask: cDirH2O,
     uInit: clO2InitTilde, uTargetSteady: clO2SteadyTilde, weight: cWO2, periodicY: true,
+    faceG: cFaceGO2, gScale: gCntPore > 0 ? gSumPore / gCntPore : null,
     frameCount: 60, timeUnit: 'ns', timeMaxPhysical: 55.0,
     vMin: 0, vMax: props.cO2In, unit: 'mol/m³',
     maskPrimary: cPore, maskSecondary: cIonOnly,
     profileLabels: { primary: '孔隙平均 O₂', secondary: '离聚物平均 O₂' },
-    sinkMode: true,
+    sinkMode: true, pureSink: true,
     postTransform: (i, v) => (cPh[i] === CL_PHASE.IONOMER ? v / props.Hi : v),
     timeWarpExp: 2.0,
   });
@@ -717,10 +762,13 @@ async function main() {
     const wPoreH2O = new Float64Array(N).fill(1.0);
     const wSolid = new Float64Array(N).fill(1.0);
     const xMpl0 = tag === 'ptl' ? (st.zones?.xMpl0 ?? Math.floor(L * 0.87)) : L;
-    // Match exact Knudsen ratios used in solvePorousRVE for PTL (zero interface undershoot!)
-    const dMplO2Ratio = (1 / (1 / props.dO2Bulk + 1 / (97 * 55e-9 * Math.sqrt(props.T / 32)))) / props.dO2Bulk;
-    const dMplH2ORatio = (1 / (1 / props.dH2OBulk + 1 / (97 * 55e-9 * Math.sqrt(props.T / 18)))) / props.dH2OBulk;
+    // Match exact Knudsen ratios (150 nm mesopores) used in solvePorousRVE for PTL (zero interface undershoot!)
+    const dKnO2Mpl = (1 / 3) * Math.sqrt((8 * 8.314 * props.T) / (Math.PI * 0.032)) * 150e-9;
+    const dKnH2OMpl = (1 / 3) * Math.sqrt((8 * 8.314 * props.T) / (Math.PI * 0.018)) * 150e-9;
+    const dMplO2Ratio = (1 / (1 / props.dO2Bulk + 1 / dKnO2Mpl)) / props.dO2Bulk;
+    const dMplH2ORatio = (1 / (1 / props.dH2OBulk + 1 / dKnH2OMpl)) / props.dH2OBulk;
     const mplSigmaRatio = props.sigmaCarbon / props.sigmaGdl;
+    const dirPLeft = new Uint8Array(N);
     for (let z = 0; z < W; z += 1) {
       for (let y = 0; y < H; y += 1) {
         for (let x = 0; x < L; x += 1) {
@@ -728,6 +776,7 @@ async function main() {
           if (phase[i] === POROUS_PHASE.PORE) {
             poreM[i] = 1;
             if (x === 0 || x === L - 1) dirP[i] = 1;
+            if (x === 0) dirPLeft[i] = 1;
             if (tag === 'ptl' && x >= xMpl0) {
               wPoreO2[i] = dMplO2Ratio;
               wPoreH2O[i] = dMplH2ORatio;
@@ -743,7 +792,7 @@ async function main() {
 
     let t0 = performance.now();
     if (tag === 'ptl') {
-      // Exact PCG transient O2 diffusion wave across full 230 um PTL (GDL 200 um + MPL 30 um -> 99.2%+ steady!)
+      // Exact one-way PCG transient O2 diffusion wave: ONLY x=0 inlet fixed, x=L-1 is Robin CL consumption sink!
       const o2Init = new Float64Array(N);
       for (let z = 0; z < W; z += 1) {
         for (let y = 0; y < H; y += 1) {
@@ -752,13 +801,13 @@ async function main() {
         }
       }
       const o2Trans = runTransientEvolution({
-        L, H, W, activeMask: poreM, dirMask: dirP,
+        L, H, W, activeMask: poreM, dirMask: dirPLeft,
         uInit: o2Init, uTargetSteady: res.fields.o2.data, weight: wPoreO2, periodicY: true,
         frameCount: 60, timeUnit: 'ms', timeMaxPhysical: 1.4,
         vMin: 0, vMax: props.cO2In, unit: 'mol/m³',
         maskPrimary: poreM, maskSecondary: null,
         profileLabels: res.fields.o2.profileLabels,
-        sinkMode: true,
+        sinkMode: true, pureSink: true,
         timeWarpExp: 2.0,
       });
       await saveTransientCache(tag, 'o2', st, o2Trans, performance.now() - t0);

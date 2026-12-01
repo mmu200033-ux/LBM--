@@ -128,7 +128,7 @@ export function disposeBoundarySlabs3D(group) {
 /**
  * Builds the spec for crisp 1px CAD dimension brackets (top edge) & 45° elbow leader lines (sides).
  */
-function buildCalloutSpec({ modelId, L, H, W, isTwoPhase = false, xBuf1 = null, xMpl0 = null }) {
+function buildCalloutSpec({ modelId, L, H, W, dx = null, isTwoPhase = false, xBuf1 = null, xMpl0 = null }) {
   const xw = (v) => v - L * 0.5;
   const yTop = H * 0.5;
   const yMid = -H * 0.04;
@@ -141,7 +141,9 @@ function buildCalloutSpec({ modelId, L, H, W, isTwoPhase = false, xBuf1 = null, 
       brackets.push({ x0: xw(0), x1: xw(xBuf1), label: 'MPL 缓冲出口', color: '#B45309' });
       brackets.push({ x0: xw(xBuf1), x1: xw(L), label: 'CL 催化层', color: '#334155' });
     } else {
-      brackets.push({ x0: xw(0), x1: xw(L), label: 'CL 催化层 · 400 nm', color: '#334155' });
+      const lenNm = dx ? Math.round(L * dx * 1e9) : 400;
+      const lenLbl = lenNm >= 1000 ? `${(lenNm / 1000).toFixed(1)} μm` : `${lenNm} nm`;
+      brackets.push({ x0: xw(0), x1: xw(L), label: `CL 催化层 · ${lenLbl}`, color: '#334155' });
     }
     leaders.push({
       x: xw(0),

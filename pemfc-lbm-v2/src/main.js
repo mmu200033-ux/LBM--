@@ -12,7 +12,7 @@ import { createVoxelView } from './visual/voxel-view.js';
 import { createFieldView } from './visual/field-view.js';
 import { createInspector } from './ui/inspector.js';
 import { createProfileChart } from './ui/charts.js';
-import { loadTransientCache, loadMultiphysicsCache, loadTwoPhaseCache } from './ui/cache-loader.js';
+import { loadTransientCache, loadMultiphysicsCache, loadTwoPhaseCache, loadGpuStructureCache } from './ui/cache-loader.js';
 import { createPolarizationPanel } from './ui/polarization.js';
 import { parseImportedGpuFiles } from './ui/result-importer.js';
 
@@ -35,9 +35,10 @@ const COLORBAR_GRADIENTS = {
 };
 
 const state = {
-  modelId: 'overview', // 'overview' | 'gdl' | 'mpl' | 'cl'
-  size: 'demo',        // 'demo' | 'paper'
+  modelId: 'overview', // 'overview' | 'ptl' | 'cl'
+  size: 'gpu',         // 'gpu' | 'demo' | 'paper'
   seed: 42,
+  modelLoadToken: 0,
   viewMode: 'build',   // 'build' | 'step'
   fieldId: 'o2',       // 'o2' | 'h2o' | 'electron' | 'proton'
   fieldMode: 'steady', // 'steady' (converged 4-field) | 'transient' (per-species transport evolution)
@@ -170,24 +171,26 @@ function renderPhaseLegend() {
 
 function renderScaleCard() {
   const spec = MODEL_SPECS[structure.modelId];
+  const isGpu = Boolean(structure.gpuVoxels);
+  const dxLabel = isGpu ? formatLength(structure.gpuDx) : spec.dxLabel;
   const physL = formatLength(structure.L * structure.dx);
   const physH = formatLength(structure.H * structure.dx);
   const physW = formatLength(structure.W * structure.dx);
   const isOv = structure.modelId === 'overview';
   $('ratio-bar').hidden = !isOv;
   if (isOv) {
-    $('scale-title').textContent = `真实厚度比例尺 (Δx = ${spec.dxLabel})`;
+    $('scale-title').textContent = `真实厚度比例尺 (Δx = ${dxLabel})`;
     $('scale-ratio').textContent = 'GDL:MPL:CL:PEM = 20:3:1:1.5';
     $('scale-ticks').innerHTML = '<span>极板 100μm</span><span>GDL 200μm</span><span>MPL 30μm</span><span>CL 10μm</span><span>PEM 15μm</span>';
   } else if (structure.modelId === 'ptl' && structure.zones?.xMpl0) {
     const gdlLen = formatLength(structure.zones.xMpl0 * structure.dx);
     const mplLen = formatLength((structure.L - structure.zones.xMpl0) * structure.dx);
-    $('scale-title').textContent = `GDL + MPL 组合层比例尺 (Δx = ${spec.dxLabel})`;
+    $('scale-title').textContent = `GDL + MPL 组合层比例尺 (Δx = ${dxLabel})`;
     $('scale-ratio').textContent = 'GDL:MPL = 20:3';
     $('scale-ticks').innerHTML = `<span>左侧 GDL: ${gdlLen}</span><span>右侧 MPL: ${mplLen}</span><span>横截: ${physH}×${physW}</span>`;
   } else {
     $('scale-title').textContent = `${spec.label} 原生比例尺`;
-    $('scale-ratio').textContent = `Δx = ${spec.dxLabel}`;
+    $('scale-ratio').textContent = `Δx = ${dxLabel}`;
     $('scale-ticks').innerHTML = `<span>厚度 X: ${physL}</span><span>高 Y: ${physH}</span><span>宽 Z: ${physW}</span>`;
   }
 }
@@ -421,13 +424,22 @@ function updateDiagnosticsSteady(bundle, pt) {
       $('d-flux-lbl').textContent = '局部阻力 R_O2';
       $('d-err-lbl').textContent = '四场守恒误差';
       $('d-deff').textContent = `${pt.currentAcm2.toFixed(2)} A/cm²`;
+      $('d-deff').title = typeof pt.intrinsicCurrentAcm2 === 'number'
+        ? `上游总览 MPL/CL 边界耦合电流 ${pt.currentAcm2.toFixed(2)} A/cm²（常入口干气基准 ${pt.intrinsicCurrentAcm2.toFixed(2)} A/cm²）`
+        : '';
       $('d-flux').textContent = pt.rO2Local < 1e4 ? `${pt.rO2Local.toFixed(0)} s/m` : '低载';
+      $('d-flux').title = typeof pt.cO2Mpl === 'number'
+        ? `由全栈总览自洽传入 MPL/CL 界面 O₂ = ${pt.cO2Mpl.toFixed(2)} mol/m³`
+        : '';
       $('d-err').textContent = formatPct(pt.maxBalErr);
     } else if (fid === 'h2o') {
       $('d-deff-lbl').textContent = '峰值水饱和 s_w';
       $('d-flux-lbl').textContent = '饱和阈值 c_sat';
       $('d-err-lbl').textContent = '水通量误差';
       $('d-deff').textContent = `${(pt.maxSw * 100).toFixed(1)}%`;
+      $('d-deff').title = typeof pt.inletSwFromBc === 'number'
+        ? `入口 MPL/CL 边界贡献 ${(pt.inletSwFromBc * 100).toFixed(1)}% + CL 内部新增 ${(pt.deltaSwInternal * 100).toFixed(2)}%（本征常入口基准 ${(pt.intrinsicMaxSw * 100).toFixed(1)}%）`
+        : '';
       $('d-flux').textContent = `${pt.cSat.toFixed(1)} mol/m³`;
       $('d-err').textContent = formatPct(pt.h2oBalErr);
     } else if (fid === 'electron') {
@@ -594,7 +606,7 @@ async function ensureTwoPhaseForActiveModel() {
     return state.twoPhaseBundle;
   }
   const token = state.cacheLoadToken;
-  const bundle = await loadTwoPhaseCache(structure.modelId);
+  const bundle = await loadTwoPhaseCache(structure.modelId, state.size);
   if (token !== state.cacheLoadToken) return null;
   state.twoPhaseBundle = bundle;
   return bundle;
@@ -613,10 +625,15 @@ async function setFieldMode(nextMode, { autoPlay = false } = {}) {
       updateFieldSection();
       return;
     }
-    state.fieldId = 'h2o';
+    if (!bundle.coupledO2) state.fieldId = 'h2o';
+    else if (state.fieldId !== 'o2' && state.fieldId !== 'h2o') state.fieldId = 'h2o';
     state.fieldMode = 'twophase';
     state.tpFrameIdx = autoPlay ? 0 : bundle.frames.length - 1;
-    fieldView.setTwoPhaseScene(bundle, bundle.frames[state.tpFrameIdx].bytes, { fitCam: true });
+    const initFr = bundle.frames[state.tpFrameIdx];
+    fieldView.setTwoPhaseScene(bundle, initFr.bytes, {
+      fitCam: true,
+      initialO2Bytes: initFr.o2Bytes || null,
+    });
     updateFieldSection();
     if (autoPlay) {
       state.playingTrans = true;
@@ -657,13 +674,23 @@ function applyTwoPhaseFrame(frameIdx) {
   const idx = Math.max(0, Math.min(bundle.frames.length - 1, Math.round(frameIdx)));
   state.tpFrameIdx = idx;
   const frame = bundle.frames[idx];
+  const isCoupled = Boolean(bundle.coupledO2);
+  const cIn = bundle.cO2In || 7.354;
 
   $('rng-03-frame').max = bundle.frames.length - 1;
   $('rng-03-frame').value = idx;
-  $('val-03-time').textContent = `液态水两相流 · ${frame.luLabel} (${idx + 1}/${bundle.frames.length})`;
-  fieldView.setTwoPhaseFrame(frame.bytes);
+  if (isCoupled) {
+    const dropTxt = typeof frame.o2DropPct === 'number' ? ` · O₂ -${frame.o2DropPct.toFixed(1)}%` : '';
+    $('val-03-time').textContent = `${frame.luLabel} (${idx + 1}/${bundle.frames.length})${dropTxt}`;
+  } else {
+    $('val-03-time').textContent = `液态水两相流 · ${frame.luLabel} (${idx + 1}/${bundle.frames.length})`;
+  }
+  fieldView.setTwoPhaseFrame(frame.bytes, frame.o2Bytes || null);
 
   const satPctArr = frame.primary.map((v) => (v === null ? null : Number((v * 100).toFixed(1))));
+  const o2PctArr = (isCoupled && frame.o2Profile)
+    ? frame.o2Profile.map((v) => (v === null ? null : Number(((v / cIn) * 100).toFixed(1))))
+    : null;
   profileChart.update(
     {
       modelId: 'twophase',
@@ -673,33 +700,76 @@ function applyTwoPhaseFrame(frameIdx) {
       zones: { xBuf1: bundle.xBuf1, xMpl0: bundle.xMpl0 },
     },
     'h2o',
-    { primary: satPctArr, secondary: null },
-    { primary: '沿厚度含水饱和度 S_w (%)' },
+    { primary: satPctArr, secondary: o2PctArr },
+    o2PctArr
+      ? { primary: '含水 S_w (%)', secondary: '氧浓度 O₂/c_in (%)' }
+      : { primary: '沿厚度含水饱和度 S_w (%)' },
     { vMin: 0, vMax: 100, unit: '%' },
   );
 
-  $('cb-title').textContent = '液相体积分数 ρ_w / (ρ_w + ρ_a)';
-  $('cb-unit').textContent = '等值面 0.50';
-  $('cb-bar').style.background = 'linear-gradient(90deg, rgb(236,242,247) 0%, rgb(165,224,242) 45%, rgb(10,204,238) 55%, rgb(3,115,156) 100%)';
-  $('cb-ticks').innerHTML = '<span>0.00 (气相)</span><span>0.50 (相界面)</span><span>1.00 (液态水)</span>';
+  const isQuasiSteady = Boolean(frame.quasiSteady);
 
-  $('d-deff-lbl').textContent = '总含水饱和度 S_w';
-  $('d-flux-lbl').textContent = '气-液界面比';
-  $('d-err-lbl').textContent = '突破状态';
-  $('d-deff').textContent = `${(frame.totalSat * 100).toFixed(1)}%`;
-  $('d-flux').textContent = `${(frame.gasLiquidRatio * 100).toFixed(1)}%`;
-  const isQuasiSteady = frame.quasiSteady
-    || (frame.breakthrough && typeof frame.satDrift === 'number' && frame.satDrift < 0.025);
-  $('d-err').textContent = isQuasiSteady
-    ? '动态准稳态'
-    : frame.breakthrough
-      ? '界面突破成滴'
-      : '孔隙指进中';
+  if (isCoupled) {
+    $('cb-title').textContent = '液态水(青) + 氧气 O₂ 气相云';
+    $('cb-unit').textContent = `0–${cIn.toFixed(1)} mol/m³`;
+    $('cb-bar').style.background = COLORBAR_GRADIENTS.o2;
+    $('cb-ticks').innerHTML = `<span>0.0 (水淹缺氧)</span><span>${(cIn * 0.5).toFixed(1)}</span><span>${cIn.toFixed(1)} (富氧) · 青=液水</span>`;
 
-  if (bundle.modelId === 'ptl') {
-    $('field-status-pill').innerHTML = `<b>GDL+MPL 两相流 (120°/135°)</b> · ${frame.luLabel}`;
+    $('d-deff-lbl').textContent = '含水饱和度 S_w';
+    $('d-flux-lbl').textContent = '水淹致 O₂ 衰减';
+    $('d-err-lbl').textContent = '控制工况 / 状态';
+    $('d-deff').textContent = `${(frame.totalSat * 100).toFixed(1)}%`;
+    $('d-flux').textContent = `-${(frame.o2DropPct ?? 0).toFixed(1)}%`;
+    const isLim = frame.controlRegime === 'limiting-ceiling';
+    const retPct = typeof frame.currentRetentionPct === 'number'
+      ? frame.currentRetentionPct
+      : Math.max(0, 100 - (frame.fluxDropPct ?? 0));
+    const pdeNote = typeof frame.o2TransportDropPct === 'number'
+      ? `（纯PDE输运 -${frame.o2TransportDropPct.toFixed(1)}%，含液占+3.56%等温稀释 -${(frame.o2DropPct ?? 0).toFixed(1)}%）`
+      : '';
+    const lg = frame.ledger;
+    const ledNote = lg
+      ? ` · 台账误差 O₂ ${(lg.o2BalErr * 100).toFixed(2)}% / 液水质量 ${(lg.waterMassBalErr * 100).toFixed(2)}%`
+      : '';
+    $('d-flux').title = `多孔区 O₂ ${bundle.dryMeanO2 ?? '—'} → ${frame.meanO2 ?? '—'} mol/m³ ${pdeNote} · ${isLim ? '触顶限流' : '恒流代偿'} I=${retPct.toFixed(1)}% (λ=×${frame.lambdaScale ?? 1})${ledNote}`;
+    $('d-err').textContent = isLim
+      ? `${isQuasiSteady ? '准稳态' : '触顶'} · I=${retPct.toFixed(0)}%`
+      : isQuasiSteady
+        ? '恒流准稳态'
+        : frame.breakthrough
+          ? '恒流成滴'
+          : '恒流指进中';
+    $('d-err').title = isLim
+      ? `已达反应驱动倍率上限 λ_max=${bundle.lambdaMax ?? '—'}，当前耗氧通量保持率为干态的 ${retPct.toFixed(1)}%（限流衰减区，非恒流）`
+      : `恒流控制区，当前耗氧通量保持率 ${retPct.toFixed(1)}%`;
+
+    const angleTxt = bundle.modelId === 'ptl' ? '120°/135°' : `θ=${bundle.contactAngleDeg}°`;
+    const meanTxt = typeof frame.meanO2 === 'number' ? ` · O₂ ${frame.meanO2.toFixed(2)}` : '';
+    const regTxt = isLim ? ` · 触顶 I=${retPct.toFixed(0)}%` : '';
+    $('field-status-pill').innerHTML = `<b>水-氧耦合 (${angleTxt})</b> · ${frame.luLabel}${meanTxt}${regTxt}`;
   } else {
-    $('field-status-pill').innerHTML = `<b>液态水两相流 (θ=${bundle.contactAngleDeg}°)</b> · ${frame.luLabel}`;
+    $('cb-title').textContent = '液相体积分数 ρ_w / (ρ_w + ρ_a)';
+    $('cb-unit').textContent = '等值面 0.50';
+    $('cb-bar').style.background = 'linear-gradient(90deg, rgb(236,242,247) 0%, rgb(165,224,242) 45%, rgb(10,204,238) 55%, rgb(3,115,156) 100%)';
+    $('cb-ticks').innerHTML = '<span>0.00 (气相)</span><span>0.50 (相界面)</span><span>1.00 (液态水)</span>';
+
+    $('d-deff-lbl').textContent = '总含水饱和度 S_w';
+    $('d-flux-lbl').textContent = '气-液界面比';
+    $('d-err-lbl').textContent = '突破状态';
+    $('d-deff').textContent = `${(frame.totalSat * 100).toFixed(1)}%`;
+    $('d-flux').textContent = `${(frame.gasLiquidRatio * 100).toFixed(1)}%`;
+    $('d-flux').title = '';
+    $('d-err').textContent = isQuasiSteady
+      ? '动态准稳态'
+      : frame.breakthrough
+        ? '界面突破成滴'
+        : '孔隙指进中';
+
+    if (bundle.modelId === 'ptl') {
+      $('field-status-pill').innerHTML = `<b>PTL 两相流 (120°/135°)</b> · ${frame.luLabel}`;
+    } else {
+      $('field-status-pill').innerHTML = `<b>两相流 (θ=${bundle.contactAngleDeg}°)</b> · ${frame.luLabel}`;
+    }
   }
 }
 
@@ -714,9 +784,9 @@ function applyTransientFrame(frameIdx) {
   $('rng-03-frame').max = bundle.frames.length - 1;
   $('rng-03-frame').value = idx;
   const progTxt = typeof frame.prog === 'number'
-    ? (frame.prog >= 99.5 ? ' · 已达稳态' : ` · 进度 ${Math.round(frame.prog)}%`)
+    ? ` · ${frame.prog.toFixed(1)}%`
     : '';
-  $('val-03-time').textContent = `${spec.label} 瞬态 · ${frame.timeLabel} (${idx + 1}/${bundle.frames.length})${progTxt}`;
+  $('val-03-time').textContent = `${spec.label} · ${frame.timeLabel} (${idx + 1}/${bundle.frames.length})${progTxt}`;
   fieldView.setFieldData(frame.bytes);
   const refLine = state.fieldId === 'h2o' && bundle.cSat ? { value: bundle.cSat, label: `c_sat=${bundle.cSat}` } : null;
   profileChart.update(structure, state.fieldId, frame, bundle.profileLabels, {
@@ -747,24 +817,26 @@ function updateFieldSection() {
   fieldView.setOptions({
     fieldId: state.fieldId,
     showSolids: $('chk-03-solids').checked,
+    showWater: $('chk-03-water').checked,
+    showO2Overlay: $('chk-03-o2ov').checked,
     solidOpacity: solidOp,
     sliceEnabled: $('chk-03-slice').checked,
     sliceAxis: axis,
     slicePos: pos,
   });
 
-  const isWaterSpecies = state.fieldId === 'h2o';
+  const isWaterOrO2 = state.fieldId === 'h2o' || state.fieldId === 'o2';
   const noProton = state.fieldId === 'proton' && (structure.modelId === 'gdl' || structure.modelId === 'mpl' || structure.modelId === 'ptl');
-  const canTransient = !noProton && state.size === 'demo' && Number(state.seed) === 42;
-  const canTwoPhase = isWaterSpecies && ['overview', 'ptl', 'gdl', 'mpl', 'cl'].includes(structure.modelId);
+  const canTransient = !noProton && (state.size === 'demo' || state.size === 'gpu') && Number(state.seed) === 42;
+  const canTwoPhase = isWaterOrO2 && ['overview', 'ptl', 'gdl', 'mpl', 'cl'].includes(structure.modelId);
   $('btn-fmode-transient').disabled = !canTransient;
-  $('btn-fmode-twophase').hidden = !isWaterSpecies;
+  $('btn-fmode-twophase').hidden = !isWaterOrO2;
   $('btn-fmode-twophase').disabled = !canTwoPhase;
-  $('btn-fmode-twophase').title = '真实 D3Q19 Shan-Chen 伪势两相流液滴突破演化（仅在「水 H₂O」标签下可用）';
+  $('btn-fmode-twophase').title = '真实 3D D3Q19 Shan-Chen 液态水 + 共网格氧气 O₂ 双向耦合演化（同时显示液滴阻塞与氧气衰减）';
 
   const metaBySpecies = {
-    o2: 'WebGL2 三维体渲染 · 四场耦合稳态 / 孔隙氧气扩散瞬态',
-    h2o: 'WebGL2 三维体渲染 · 稳态水分布 / 传递瞬态 / Shan-Chen 液滴等值面',
+    o2: 'WebGL2 三维体渲染 · 四场耦合稳态 / 孔隙氧气扩散瞬态 / 水-氧双向耦合',
+    h2o: 'WebGL2 三维体渲染 · 稳态水分布 / 传递瞬态 / 水-氧双向耦合',
     electron: 'WebGL2 三维体渲染 · 固相电子电势 φ_s 稳态 / 传导瞬态',
     proton: 'WebGL2 三维体渲染 · 质子电势 φ_m 稳态 / 传导瞬态',
   };
@@ -784,13 +856,23 @@ function updateFieldSection() {
   const isTransient = state.fieldMode === 'transient' && !!activeTrans && activeTrans.modelId === structure.modelId;
   const isTwoPhase = state.fieldMode === 'twophase' && !!state.twoPhaseBundle && state.twoPhaseBundle.modelId === structure.modelId;
   $('transient-controls').hidden = !(isTransient || isTwoPhase);
+  const showCoupledToggles = isTwoPhase && Boolean(state.twoPhaseBundle?.coupledO2);
+  $('lbl-03-water').hidden = !showCoupledToggles;
+  $('lbl-03-o2ov').hidden = !showCoupledToggles;
 
   if (isTwoPhase) {
     applyTwoPhaseFrame(state.tpFrameIdx);
     const b = state.twoPhaseBundle;
-    const angleTxt = b.modelId === 'ptl' ? '120° / 135°' : `θ=${b.contactAngleDeg}°`;
-    $('case-pill').textContent = `Shan-Chen 两相流：γ=${b.gammaLu} lu · ${angleTxt}`;
-    $('field-info-card').innerHTML = `<strong>${b.title}</strong>：${b.subtitle}<code>D3Q19 Shan-Chen: F_int = -G₁₂·ρ_a·Σw_q·ρ_b·e_q，F_ads = -G_w·ρ·Σw_q·s·e_q (${angleTxt})</code><code>源码对照：twophase-sc.js / cuda/pemfc_twophase_sc_lbm.cu</code>`;
+    const angleTxt = b.modelId === 'ptl' ? '120°/135°' : `θ=${b.contactAngleDeg}°`;
+    const gpuTag = b.gpuVoxels ? ` · GPU ${(b.gpuVoxels / 1e6).toFixed(2)}M` : '';
+    if (b.coupledO2) {
+      const alphaPct = typeof b.alphaVap === 'number' ? `${(b.alphaVap * 100).toFixed(2)}%` : '3.56%';
+      $('case-pill').textContent = `水-氧双向耦合 · ${angleTxt}${gpuTag}`;
+      $('field-info-card').innerHTML = `<strong>${b.title}</strong>：${b.subtitle}<code>∇·(-D(φ_w)∇u + u_g·u) + k_eff(φ_w)·u = 0（单一反应率守恒 · 200×液相阻断 + 守恒迎风对流 + 348K等温稀释 ${alphaPct}）</code><code>源码对照：tools/gpu_solve_coupled_w_o2.py / src/visual/field-view.js</code>`;
+    } else {
+      $('case-pill').textContent = `Shan-Chen · ${angleTxt}${gpuTag}`;
+      $('field-info-card').innerHTML = `<strong>${b.title}</strong>：${b.subtitle}<code>D3Q19 Shan-Chen: F_int = -G₁₂·ρ_a·Σw_q·ρ_b·e_q，F_ads = -G_w·ρ·Σw_q·s·e_q (${angleTxt})</code><code>源码对照：twophase-sc.js / cuda/pemfc_twophase_sc_lbm.cu</code>`;
+    }
     return;
   }
 
@@ -804,7 +886,13 @@ function updateFieldSection() {
     $('case-pill').textContent = `GPU 实算：${state.importedGpu.source}`;
   } else if (isTransient) {
     applyTransientFrame(state.transFrameIdx);
-    $('case-pill').textContent = '传递瞬态过程 · 切回「稳态四场」看极化联动';
+    const gpuTag = activeTrans?.gpuVoxels ? `GPU ${(activeTrans.gpuVoxels / 1e6).toFixed(2)}M格 · ` : '';
+    $('case-pill').textContent = `${gpuTag}传递瞬态 · 切「稳态四场」看极化`;
+    if (state.mpBundle && state.mpBundle.modelId === structure.modelId) {
+      const pts = state.mpBundle.points;
+      const pt = pts[Math.min(state.opPointIdx, pts.length - 1)] || pts[0];
+      updateDiagnosticsSteady(state.mpBundle, pt);
+    }
   } else if (state.mpBundle && state.mpBundle.modelId === structure.modelId) {
     const pts = state.mpBundle.points;
     const pt = pts[Math.min(state.opPointIdx, pts.length - 1)] || pts[0];
@@ -835,7 +923,11 @@ function updateFieldSection() {
     updateColorbar(spec, 0, state.fieldId === 'o2' ? 7.354 : 1.0, spec.unit);
   }
 
-  $('field-info-card').innerHTML = `<strong>${spec.label} 传质/传导机制</strong>：${spec.summary}<code>${spec.equation}</code><code>源码对照：${spec.sourceRef}</code>`;
+  if (isTransient && activeTrans?.t50Label && activeTrans?.t90Label) {
+    $('field-info-card').innerHTML = `<strong>${spec.label} 物理时间步瞬态</strong>：${spec.summary}（物理响应时间 t₅₀=${activeTrans.t50Label}，t₉₀=${activeTrans.t90Label}，终点=${activeTrans.endTimeLabel}；储存项：${activeTrans.storageDesc || '物理孔隙/双电层容积'}）<code>${spec.equation}</code><code>源码对照：${spec.sourceRef}</code>`;
+  } else {
+    $('field-info-card').innerHTML = `<strong>${spec.label} 传质/传导机制</strong>：${spec.summary}<code>${spec.equation}</code><code>源码对照：${spec.sourceRef}</code>`;
+  }
 }
 
 async function refreshCachesForActiveModel() {
@@ -851,7 +943,7 @@ async function refreshCachesForActiveModel() {
   const [mp, initTrans, tp] = await Promise.all([
     loadMultiphysicsCache(state.modelId, state.size, state.seed),
     loadTransientCache(state.modelId, state.fieldId, state.size, state.seed),
-    state.fieldMode === 'twophase' ? loadTwoPhaseCache(state.modelId) : Promise.resolve(null),
+    state.fieldMode === 'twophase' ? loadTwoPhaseCache(state.modelId, state.size) : Promise.resolve(null),
   ]);
   if (token !== state.cacheLoadToken) return;
 
@@ -861,9 +953,13 @@ async function refreshCachesForActiveModel() {
   if (initTrans && initTrans.frames.length > 0) state.transFrameIdx = initTrans.frames.length - 1;
   if (state.fieldMode === 'twophase' && tp) {
     state.twoPhaseBundle = tp;
-    state.fieldId = 'h2o';
+    if (!tp.coupledO2) state.fieldId = 'h2o';
+    else if (state.fieldId !== 'o2' && state.fieldId !== 'h2o') state.fieldId = 'h2o';
     state.tpFrameIdx = 0;
-    fieldView.setTwoPhaseScene(tp, tp.frames[0].bytes, { fitCam: true });
+    fieldView.setTwoPhaseScene(tp, tp.frames[0].bytes, {
+      fitCam: true,
+      initialO2Bytes: tp.frames[0].o2Bytes || null,
+    });
     state.playingTrans = true;
     state.transLastTick = performance.now();
     $('btn-03-play').textContent = '⏸ 暂停演化';
@@ -872,7 +968,8 @@ async function refreshCachesForActiveModel() {
   updateFieldSection();
 }
 
-function loadActiveModel({ resetCamera = true } = {}) {
+async function loadActiveModel({ resetCamera = true } = {}) {
+  const mToken = ++state.modelLoadToken;
   state.playingBuild = false;
   state.buildAnim = null;
   state.playingMicro = false;
@@ -885,7 +982,7 @@ function loadActiveModel({ resetCamera = true } = {}) {
   state.hiddenPhases = new Set();
   state.microSolver = null;
   state.microSolverKey = null;
-  const keepTwoPhase = state.fieldId === 'h2o' && state.fieldMode === 'twophase';
+  const keepTwoPhase = (state.fieldId === 'h2o' || state.fieldId === 'o2') && state.fieldMode === 'twophase';
   state.mpBundle = null;
   state.transientBundles = {};
   state.twoPhaseBundle = null;
@@ -897,7 +994,14 @@ function loadActiveModel({ resetCamera = true } = {}) {
     $(`${id}-val`).textContent = '100%';
   });
 
-  structure = getOrBuildStructure(state.modelId, state.size, state.seed);
+  if (state.size === 'gpu' && Number(state.seed) === 42) {
+    $('grid-meta').textContent = '加载 RTX 4070 GPU 论文级网格...';
+    const gpuStruct = await loadGpuStructureCache(state.modelId);
+    if (mToken !== state.modelLoadToken) return;
+    structure = gpuStruct || getOrBuildStructure(state.modelId, 'demo', state.seed);
+  } else {
+    structure = getOrBuildStructure(state.modelId, state.size === 'gpu' ? 'demo' : state.size, state.seed);
+  }
   const spec = MODEL_SPECS[state.modelId];
 
   const isOverview = state.modelId === 'overview';
@@ -911,9 +1015,15 @@ function loadActiveModel({ resetCamera = true } = {}) {
     b.classList.toggle('active', b.dataset.model === state.modelId);
   });
   $('p01-title').textContent = `三维离散体素格点 · ${spec.label}`;
-  const totalN = structure.L * structure.H * structure.W;
-  $('grid-meta').textContent =
-    `${structure.L} × ${structure.H} × ${structure.W} · Δx = ${spec.dxLabel} · 孔隙率 ${(structure.porosity * 100).toFixed(1)}%`;
+  const isGpuStruct = Boolean(structure.gpuVoxels);
+  const totalN = isGpuStruct ? structure.gpuVoxels : (structure.L * structure.H * structure.W);
+  if (isGpuStruct) {
+    $('grid-meta').textContent =
+      `GPU 实算 ${structure.gpuL}×${structure.gpuH}×${structure.gpuW} (${(structure.gpuVoxels / 1e6).toFixed(2)}M 格 · Δx=${formatLength(structure.gpuDx)}) · 孔隙率 ${(structure.porosity * 100).toFixed(1)}%`;
+  } else {
+    $('grid-meta').textContent =
+      `${structure.L} × ${structure.H} × ${structure.W} · Δx = ${spec.dxLabel} · 孔隙率 ${(structure.porosity * 100).toFixed(1)}%`;
+  }
 
   voxelView.setStructure(structure, { resetCamera });
   fieldView.setStructure(structure);
@@ -942,7 +1052,8 @@ function loadActiveModel({ resetCamera = true } = {}) {
   $('d-quads').textContent = `${((st.opaqueQuads + st.transQuads) / 1e3).toFixed(1)}k`;
 
   const physSize = `${formatLength(structure.L * structure.dx)} × ${formatLength(structure.H * structure.dx)} × ${formatLength(structure.W * structure.dx)}`;
-  $('footer-spec').innerHTML = `当前模型：<strong>${spec.label}</strong> · 物理域 <strong>${physSize}</strong> · 种子 <strong>${state.seed}</strong>`;
+  const modeLbl = isGpuStruct ? `RTX 4070 论文级 (${(totalN / 1e6).toFixed(2)}M 格)` : `标准尺寸 (${(totalN / 1e3).toFixed(1)}k 格)`;
+  $('footer-spec').innerHTML = `当前模型：<strong>${spec.label}</strong> · <strong>${modeLbl}</strong> · 物理域 <strong>${physSize}</strong> · 种子 <strong>${state.seed}</strong>`;
   document.body.dataset.ready = 'true';
 
   refreshCachesForActiveModel();
@@ -1192,7 +1303,9 @@ $('species-tabs').addEventListener('click', async (e) => {
   state.fieldId = tab.dataset.fid;
   state.playingTrans = false;
   $('btn-03-play').textContent = '▶ 播放演化';
-  if (state.fieldMode === 'twophase' && state.fieldId !== 'h2o') {
+  const stayInCoupled = state.fieldMode === 'twophase'
+    && (state.fieldId === 'h2o' || (state.fieldId === 'o2' && Boolean(state.twoPhaseBundle?.coupledO2)));
+  if (state.fieldMode === 'twophase' && !stayInCoupled) {
     fieldView.exitTwoPhaseScene({ fitCam: true });
     state.fieldMode = 'steady';
   }
@@ -1210,7 +1323,7 @@ $('species-tabs').addEventListener('click', async (e) => {
   updateFieldSection();
   if (state.playingLoadRamp) applyInterpolatedLoadPoint(state.loadRampPos);
 });
-['chk-03-solids', 'rng-03-solid-op', 'chk-03-slice', 'sel-03-axis', 'rng-03-pos'].forEach((id) => {
+['chk-03-solids', 'chk-03-water', 'chk-03-o2ov', 'rng-03-solid-op', 'chk-03-slice', 'sel-03-axis', 'rng-03-pos'].forEach((id) => {
   $(id).addEventListener('input', updateFieldSection);
 });
 $('btn-03-reset').addEventListener('click', () => fieldView.fitCamera('iso'));
@@ -1274,7 +1387,7 @@ function tick(now) {
 
   const activeTrans = state.transientBundles[state.fieldId];
   if (state.playingTrans && activeTrans && state.fieldMode === 'transient') {
-    const baseMs = 185; // 60 frames x 185ms ~= 11.1s unhurried full evolution from initial -> steady!
+    const baseMs = activeTrans.frames.length >= 80 ? 190 : 185; // 90f x 190ms ~= 17.1s (GPU) | 60f x 185ms ~= 11.1s (demo)
     const intervalMs = baseMs / state.transSpeed;
     if (now - state.transLastTick >= intervalMs) {
       state.transLastTick = now;
@@ -1286,7 +1399,7 @@ function tick(now) {
       }
     }
   } else if (state.playingTrans && state.twoPhaseBundle && state.fieldMode === 'twophase') {
-    const intervalMs = 190 / state.transSpeed; // 60 frames x 190ms ~= 11.4s unhurried evolution at 1.0x!
+    const intervalMs = 190 / state.transSpeed; // 90f x 190ms ~= 17.1s (GPU) | 60f x 190ms ~= 11.4s (demo)
     if (now - state.transLastTick >= intervalMs) {
       state.transLastTick = now;
       if (state.tpFrameIdx + 1 < state.twoPhaseBundle.frames.length) {
@@ -1325,11 +1438,14 @@ requestAnimationFrame(tick);
 window.__lbmV2 = {
   state,
   get structure() { return structure; },
-  loadModel(id) { state.modelId = id; loadActiveModel({ resetCamera: true }); },
+  loadModel(id) { state.modelId = id; return loadActiveModel({ resetCamera: true }); },
+  setSize(sz) { state.size = sz; $('size-preset').value = sz; return loadActiveModel({ resetCamera: true }); },
   selectPoint(idx) { stopLoadRamp(); state.opPointIdx = idx; polarizationPanel.setActiveIndex(idx); setFieldMode('steady'); },
   setField(fid) {
     state.fieldId = fid;
-    if (state.fieldMode === 'twophase' && fid !== 'h2o') {
+    const stayInCoupled = state.fieldMode === 'twophase'
+      && (fid === 'h2o' || (fid === 'o2' && Boolean(state.twoPhaseBundle?.coupledO2)));
+    if (state.fieldMode === 'twophase' && !stayInCoupled) {
       if (fieldView.isTwoPhase()) fieldView.exitTwoPhaseScene({ fitCam: true });
       state.fieldMode = 'steady';
     }

@@ -90,12 +90,13 @@ export function createProfileChart(svgEl) {
           <text x="${(xm + pad.l + pw) / 2}" y="12" font-size="7.6" fill="#B45309" text-anchor="middle" font-weight="600">MPL</text>
         `;
       } else {
+        const isClBuf = structure.sourceModelId === 'cl';
         zoneBands = `
           <rect x="${pad.l}" y="${pad.t}" width="${xb - pad.l}" height="${ph}" fill="#E0F2FE"/>
           <rect x="${xb}" y="${pad.t}" width="${pad.l + pw - xb}" height="${ph}" fill="#F8FAFC"/>
           <line x1="${xb}" y1="${pad.t}" x2="${xb}" y2="${pad.t + ph}" stroke="#0284C7" stroke-dasharray="3,2"/>
-          <text x="${(pad.l + xb) / 2}" y="12" font-size="7.8" fill="#0369A1" text-anchor="middle">流道/缓冲</text>
-          <text x="${(xb + pad.l + pw) / 2}" y="12" font-size="8.0" fill="#4A5568" text-anchor="middle">多孔层内部</text>
+          <text x="${(pad.l + xb) / 2}" y="12" font-size="7.6" fill="#0369A1" text-anchor="middle">${isClBuf ? 'MPL 缓冲' : '流道/缓冲'}</text>
+          <text x="${(xb + pad.l + pw) / 2}" y="12" font-size="8.0" fill="#4A5568" text-anchor="middle">${isClBuf ? 'CL 催化层 (1.0μm)' : '多孔层内部'}</text>
         `;
       }
     } else {
@@ -119,12 +120,14 @@ export function createProfileChart(svgEl) {
       const yMax = Math.max(yMin + 1e-4, range?.vMax ?? 7.354);
       const sy = (v) => pad.t + ph * (1 - Math.max(0, Math.min(1, (v - yMin) / (yMax - yMin))));
 
+      const isCoupledWO2 = modelId === 'twophase' && Boolean(profileData.secondary);
       const pal = CURVE_PALETTE[fieldId] || CURVE_PALETTE.o2;
-      const pColor = pal.primary;
-      const sColor = fieldId === 'o2' && modelId === 'cl' ? '#B45309' : pal.secondary;
+      const pColor = isCoupledWO2 ? '#0284C7' : pal.primary;
+      const sColor = isCoupledWO2 ? '#EA580C' : (fieldId === 'o2' && modelId === 'cl' ? '#B45309' : pal.secondary);
 
-      const pSegs = buildSegments(profileData.primary, sx, sy);
-      const sSegs = profileData.secondary ? buildSegments(profileData.secondary, sx, sy) : [];
+      const sxCurve = (arr) => (x) => pad.l + (x / Math.max(1, arr.length - 1)) * pw;
+      const pSegs = buildSegments(profileData.primary, sxCurve(profileData.primary), sy);
+      const sSegs = profileData.secondary ? buildSegments(profileData.secondary, sxCurve(profileData.secondary), sy) : [];
 
       const pLines = pSegs.map((pts) => `<polyline fill="none" stroke="${pColor}" stroke-width="2" points="${pts}"/>`).join('');
       const sLines = sSegs.map((pts) => `<polyline fill="none" stroke="${sColor}" stroke-width="1.8" stroke-dasharray="4,2" points="${pts}"/>`).join('');
@@ -140,13 +143,14 @@ export function createProfileChart(svgEl) {
 
       let legendHtml = '';
       if (profileLabels?.primary) {
-        // Place single-curve O2 legend at bottom-left so it never overlaps high left-side inlet curves!
+        // Place single-curve O2 legend at bottom-left, and shift coupled dual-curve legend clear of left 100% inlet!
         const singleO2 = fieldId === 'o2' && !(profileLabels.secondary && sSegs.length > 0);
         const yLeg = singleO2 ? (pad.t + ph - 6) : (pad.t + 10);
-        legendHtml += `<line x1="${pad.l + 5}" y1="${yLeg - 3}" x2="${pad.l + 16}" y2="${yLeg - 3}" stroke="${pColor}" stroke-width="2"/>`;
-        legendHtml += `<text x="${pad.l + 19}" y="${yLeg}" font-size="7.8" fill="#14191F">${profileLabels.primary}</text>`;
+        const x1 = isCoupledWO2 ? (pad.l + 44) : (pad.l + 5);
+        legendHtml += `<line x1="${x1}" y1="${yLeg - 3}" x2="${x1 + 11}" y2="${yLeg - 3}" stroke="${pColor}" stroke-width="2"/>`;
+        legendHtml += `<text x="${x1 + 14}" y="${yLeg}" font-size="7.8" fill="#14191F">${profileLabels.primary}</text>`;
         if (profileLabels.secondary && sSegs.length > 0) {
-          const x2 = pad.l + 108;
+          const x2 = isCoupledWO2 ? (pad.l + 132) : (pad.l + 108);
           legendHtml += `<line x1="${x2}" y1="${yLeg - 3}" x2="${x2 + 11}" y2="${yLeg - 3}" stroke="${sColor}" stroke-width="1.8" stroke-dasharray="3,2"/>`;
           legendHtml += `<text x="${x2 + 14}" y="${yLeg}" font-size="7.8" fill="${sColor}">${profileLabels.secondary}</text>`;
         }
@@ -154,6 +158,7 @@ export function createProfileChart(svgEl) {
 
       const fmtTick = (v) => (Math.abs(yMax - yMin) < 0.5 ? v.toFixed(2) : v.toFixed(1));
       const unitStr = range?.unit || fieldSpec.unit;
+      const axisTitle = isCoupledWO2 ? `水-氧双向耦合 (${unitStr} · ${totalLen})` : `${fieldSpec.label} (${unitStr} · ${totalLen})`;
 
       svgEl.innerHTML = `
         ${zoneBands}
@@ -168,7 +173,7 @@ export function createProfileChart(svgEl) {
         <text x="${pad.l - 4}" y="${pad.t + ph * 0.5 + 3}" font-size="8" fill="#64748B" text-anchor="end" font-family="monospace">${fmtTick((yMin + yMax) * 0.5)}</text>
         <text x="${pad.l - 4}" y="${pad.t + ph}" font-size="8" fill="#64748B" text-anchor="end" font-family="monospace">${fmtTick(yMin)}</text>
         <text x="${pad.l}" y="${VH - 6}" font-size="7.8" fill="#0369A1" font-weight="600">${endLabels.left}</text>
-        <text x="${pad.l + pw / 2}" y="${VH - 6}" font-size="7.8" fill="#4A5568" text-anchor="middle">${fieldSpec.label} (${unitStr} · ${totalLen})</text>
+        <text x="${pad.l + pw / 2}" y="${VH - 6}" font-size="7.8" fill="#4A5568" text-anchor="middle">${axisTitle}</text>
         <text x="${pad.l + pw}" y="${VH - 6}" font-size="7.8" fill="#1D4ED8" text-anchor="end" font-weight="600">${endLabels.right}</text>
       `;
       return;

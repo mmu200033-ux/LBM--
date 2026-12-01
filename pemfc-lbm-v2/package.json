@@ -1,12 +1,15 @@
 {
   "name": "pemfc-lbm-v2",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
-  "description": "PEMFC Multi-Scale Discrete Voxel LBM Demonstration Platform (Overview + GDL/MPL/CL RVE, Scheme A UI).",
+  "description": "PEMFC Multi-Scale Discrete Voxel LBM Workstation (V2.1: RTX 4070 5.1M-8.2M Steady 4-Field, 11 Physical-dt Transients + 1D erfc Benchmark, and v6 Single-Rate Conserved Water+O2 Coupled Transport).",
   "scripts": {
     "serve": "node tools/serve.mjs",
+    "test": "node --test test",
     "export": "node tools/export-dat.mjs",
-    "test": "node --test test"
+    "gpu:steady": ".\\.venv-gpu\\Scripts\\python.exe -u tools/gpu_solve_multiphysics.py",
+    "gpu:coupled": ".\\.venv-gpu\\Scripts\\python.exe -u tools/gpu_solve_coupled_w_o2.py",
+    "audit:physics": ".\\.venv-gpu\\Scripts\\python.exe tools/verify_physics_audit.py"
   }
 }

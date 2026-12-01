@@ -16,6 +16,8 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+.layer-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 
 html, body {
   min-height: 100%;
@@ -459,12 +461,12 @@ main {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1;
-  min-width: 260px;
+  flex: 1 1 560px;
+  min-width: 0;
 }
 .timeline-left input[type="range"] {
-  flex: 1;
-  min-width: 140px;
+  flex: 1 1 110px;
+  min-width: 90px;
   accent-color: var(--accent);
 }
 .timeline-readout {
@@ -734,15 +736,19 @@ main {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
   font-size: 10.5px;
   font-weight: 600;
   color: var(--ink-2);
+  white-space: nowrap;
 }
 .colorbar-head code {
   font-family: var(--mono);
   font-size: 10px;
   color: var(--ink-3);
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .colorbar-bar {
   height: 11px;

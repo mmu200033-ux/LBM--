@@ -1,0 +1,246 @@
+{
+  "operatingCase": {
+    "T": 348.0,
+    "RH": 0.9,
+    "P_atm": 1.4,
+    "seed": 42,
+    "size": "gpu"
+  },
+  "models": {
+    "ptl": {
+      "dEffRatio": 0.34380668269788817,
+      "sigmaEff": 362.3805966561228,
+      "sigmaEffRatio": 0.036238059665612284,
+      "o2BalErr": 2.387355087187893e-07,
+      "eBalErr": 3.197325749615998e-09,
+      "transients": {
+        "o2": {
+          "t50PhysSec": 0.00024142,
+          "t90PhysSec": 0.0011245,
+          "endPhysTimeSec": 0.0030792,
+          "endProg": 0.995
+        },
+        "h2o": {
+          "t50PhysSec": 0.00023952,
+          "t90PhysSec": 0.00087429,
+          "endPhysTimeSec": 0.0027456,
+          "endProg": 0.9978
+        },
+        "electron": {
+          "t50PhysSec": 7.3871e-08,
+          "t90PhysSec": 7.6559e-07,
+          "endPhysTimeSec": 2.7808e-06,
+          "endProg": 0.9976
+        }
+      }
+    },
+    "cl": {
+      "porosity": 0.3796,
+      "ionomerFrac": 0.2613,
+      "dEffO2Ratio": 0.02272,
+      "dEffO2Phys": 6.4518e-07,
+      "kappaEff": 0.55692,
+      "kappaEffRatio": 0.04962,
+      "tortuosityIon": 5.265,
+      "sigmaEff": 211.45,
+      "sigmaEffRatio": 0.04229,
+      "probeMaxBalErr": 2.63e-06,
+      "bcSource": "overview-mpl-cl-interface",
+      "limitingCoupled": {
+        "currentAcm2": 14.949,
+        "cO2Mpl": 2.8335,
+        "cH2OMpl": 16.3856,
+        "inletSwFromBc": 0.5314,
+        "maxSw": 0.5719,
+        "deltaSwInternal": 0.0405
+      },
+      "limitingIntrinsic": {
+        "id": "limiting",
+        "label": "浓差水淹",
+        "phiMPem": 0.6374,
+        "cO2In": 7.7969,
+        "cH2OIn": 11.901,
+        "currentAcm2": 33.512,
+        "vCell": 0.05,
+        "powerWcm2": 1.676,
+        "inletSwFromBc": 0.0,
+        "maxSw": 0.2405,
+        "deltaSwInternal": 0.2405,
+        "protonDropMv": 106.65,
+        "maxBalErr": 1.18e-07
+      },
+      "transients": {
+        "o2": {
+          "t50PhysSec": 3.9813e-07,
+          "t90PhysSec": 1.9957e-06,
+          "endPhysTimeSec": 0.0004423,
+          "endProg": 0.9951
+        },
+        "h2o": {
+          "t50PhysSec": 1.6609e-07,
+          "t90PhysSec": 5.6362e-07,
+          "endPhysTimeSec": 1.5347e-06,
+          "endProg": 0.9955
+        },
+        "electron": {
+          "t50PhysSec": 8.8802e-09,
+          "t90PhysSec": 3.5538e-08,
+          "endPhysTimeSec": 0.0016304,
+          "endProg": 0.9952
+        },
+        "proton": {
+          "t50PhysSec": 1.5741e-06,
+          "t90PhysSec": 6.9826e-06,
+          "endPhysTimeSec": 0.0099949,
+          "endProg": 0.9953
+        }
+      }
+    },
+    "overview": {
+      "points": 6,
+      "clEffPropsUsed": {
+        "dEffO2Ratio": 0.02272,
+        "sigmaEff": 211.45,
+        "kappaEffOverview": 0.55692,
+        "kappaEffFineCl": 0.55692,
+        "clKappaRatioCheck": 1.0
+      },
+      "interfacePoints": [
+        {
+          "id": "low",
+          "label": "低载",
+          "regime": "活化极化区",
+          "phiMPemOv": 0.28,
+          "ovCurrentAcm2": 0.042,
+          "cO2MplCl": 7.7571,
+          "cH2OMplCl": 12.0396,
+          "phiMPemCl": 0.279,
+          "phiSMplCl": 0.00028,
+          "cO2MplCh": 7.7626,
+          "cO2MplRib": 7.7517,
+          "cH2OMplCh": 12.0245,
+          "cH2OMplRib": 12.0547
+        },
+        {
+          "id": "mid-low",
+          "label": "轻中载",
+          "regime": "欧姆区前段",
+          "phiMPemOv": 0.35,
+          "ovCurrentAcm2": 0.21,
+          "cO2MplCl": 7.5977,
+          "cH2OMplCl": 12.5948,
+          "phiMPemCl": 0.3449,
+          "phiSMplCl": 0.00138,
+          "cO2MplCh": 7.6247,
+          "cO2MplRib": 7.5706,
+          "cH2OMplCh": 12.52,
+          "cH2OMplRib": 12.6696
+        },
+        {
+          "id": "rated",
+          "label": "额定工况",
+          "regime": "欧姆区最佳效率",
+          "phiMPemOv": 0.42,
+          "ovCurrentAcm2": 0.606,
+          "cO2MplCl": 7.1408,
+          "cH2OMplCl": 13.894,
+          "phiMPemCl": 0.4055,
+          "phiSMplCl": 0.00399,
+          "cO2MplCh": 7.249,
+          "cO2MplRib": 7.0326,
+          "cH2OMplCh": 13.7049,
+          "cH2OMplRib": 14.0832
+        },
+        {
+          "id": "high",
+          "label": "高载",
+          "regime": "欧姆/水淹过渡",
+          "phiMPemOv": 0.5,
+          "ovCurrentAcm2": 1.099,
+          "cO2MplCl": 5.6564,
+          "cH2OMplCl": 15.4763,
+          "phiMPemCl": 0.4736,
+          "phiSMplCl": 0.00724,
+          "cO2MplCh": 6.0627,
+          "cO2MplRib": 5.2501,
+          "cH2OMplCh": 15.2778,
+          "cH2OMplRib": 15.6747
+        },
+        {
+          "id": "peak",
+          "label": "峰值功率",
+          "regime": "最大输出功率点",
+          "phiMPemOv": 0.58,
+          "ovCurrentAcm2": 1.287,
+          "cO2MplCl": 4.2167,
+          "cH2OMplCl": 16.0529,
+          "phiMPemCl": 0.5491,
+          "phiSMplCl": 0.00849,
+          "cO2MplCh": 4.6783,
+          "cO2MplRib": 3.7551,
+          "cH2OMplCh": 15.9506,
+          "cH2OMplRib": 16.1553
+        },
+        {
+          "id": "limiting",
+          "label": "浓差水淹",
+          "regime": "浓差与水淹极限",
+          "phiMPemOv": 0.68,
+          "ovCurrentAcm2": 1.39,
+          "cO2MplCl": 2.8335,
+          "cH2OMplCl": 16.3856,
+          "phiMPemCl": 0.6466,
+          "phiSMplCl": 0.00916,
+          "cO2MplCh": 3.5917,
+          "cO2MplRib": 2.0752,
+          "cH2OMplCh": 16.2699,
+          "cH2OMplRib": 16.5013
+        }
+      ],
+      "transients": {
+        "o2": {
+          "t50PhysSec": 0.0010716,
+          "t90PhysSec": 0.0043145,
+          "endPhysTimeSec": 0.012429,
+          "endProg": 0.9964
+        },
+        "h2o": {
+          "t50PhysSec": 0.001124,
+          "t90PhysSec": 0.0039838,
+          "endPhysTimeSec": 0.010754,
+          "endProg": 0.9958
+        },
+        "electron": {
+          "t50PhysSec": 9.8479e-05,
+          "t90PhysSec": 0.00033718,
+          "endPhysTimeSec": 0.0038472,
+          "endProg": 0.9951
+        },
+        "proton": {
+          "t50PhysSec": 1.7864e-05,
+          "t90PhysSec": 0.0018073,
+          "endPhysTimeSec": 0.0073576,
+          "endProg": 0.9962
+        }
+      }
+    }
+  },
+  "totalWallSec": 3781.4,
+  "erfcBenchmark": {
+    "L": 200,
+    "dxUm": 1.0,
+    "D": 2.84e-05,
+    "t50NumMs": 0.2801,
+    "t50ExactMs": 0.2757,
+    "errT50Pct": 1.592,
+    "t90NumMs": 1.2244,
+    "t90ExactMs": 1.1885,
+    "errT90Pct": 3.019,
+    "xProbeUm": 40,
+    "tErfc50NumMs": 0.06491,
+    "tErfc50ExactMs": 0.06192,
+    "errErfcPct": 4.83,
+    "endProg": 0.9964,
+    "trajSteps": 89
+  }
+}

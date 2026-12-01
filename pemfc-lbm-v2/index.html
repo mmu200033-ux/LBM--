@@ -21,7 +21,7 @@
       <div class="brand-mark">LB</div>
       <h1>PEMFC 多尺度离散体素 LBM 工作台</h1>
       <span class="brand-sep"></span>
-      <span class="chem-badge">PEMFC · T=75°C · RH=100% · η=0.30V</span>
+      <span class="chem-badge">PEMFC · T=75°C (348K) · RH=90% · P=1.4atm</span>
     </div>
 
     <div class="segmented" id="model-tabs" role="tablist" aria-label="模型尺度切换">
@@ -32,8 +32,9 @@
 
     <div class="top-right">
       <select id="size-preset" aria-label="网格尺寸档位">
-        <option value="demo" selected>演示尺寸</option>
-        <option value="paper">论文/大尺寸</option>
+        <option value="gpu" selected>GPU 论文级</option>
+        <option value="demo">演示尺寸</option>
+        <option value="paper">论文重构</option>
       </select>
       <label class="seed-label">种子 <input type="number" id="inp-seed" value="42" min="1" max="9999" style="width:58px;"></label>
       <button class="btn" id="btn-regen">重新重构</button>
@@ -192,6 +193,8 @@
         <div class="species-tabs" id="species-tabs" role="tablist" aria-label="传输物质切换"></div>
         <div class="slice-controls">
           <label><input type="checkbox" id="chk-03-solids" checked> 显示固相</label>
+          <label id="lbl-03-water" hidden><input type="checkbox" id="chk-03-water" checked><span class="layer-dot" style="background:#06B6D4"></span>液态水</label>
+          <label id="lbl-03-o2ov" hidden><input type="checkbox" id="chk-03-o2ov" checked><span class="layer-dot" style="background:#EA580C"></span>氧气场</label>
           <label>固相不透明度 <input type="range" id="rng-03-solid-op" min="0" max="1" step="0.05" value="0.35" style="width:74px;" aria-label="固相不透明度"><span id="val-03-solid-op" style="font-family:var(--mono); min-width:30px;">35%</span></label>
           <label><input type="checkbox" id="chk-03-slice"> 剖面切片</label>
           <select id="sel-03-axis" aria-label="切片轴">
@@ -210,7 +213,7 @@
           <div class="segmented" id="fmode-tabs">
             <button class="seg-btn active" data-fmode="steady">稳态四场</button>
             <button class="seg-btn" data-fmode="transient" id="btn-fmode-transient">传递瞬态</button>
-            <button class="seg-btn" data-fmode="twophase" id="btn-fmode-twophase" hidden>液态水两相流 (液滴)</button>
+            <button class="seg-btn" data-fmode="twophase" id="btn-fmode-twophase" hidden>水-氧双向耦合</button>
           </div>
           <div id="transient-controls" style="display:flex;align-items:center;gap:8px;flex:1;" hidden>
             <button class="btn primary sm" id="btn-03-play">▶ 播放演化</button>

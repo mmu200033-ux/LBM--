@@ -408,6 +408,7 @@ export function createVoxelView(canvas, overlayEl) {
       L: structure.L,
       H: structure.H,
       W: structure.W,
+      dx: structure.dx,
       isTwoPhase: false,
       xMpl0: structure.zones?.xMpl0 ?? null,
       visibleFn: () => viewMode === 'build',

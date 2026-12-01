@@ -146,6 +146,8 @@ export function createFieldView(canvas, overlayEl = null) {
   let activeDims = { L: 1, H: 1, W: 1 };
   let activeFieldId = 'o2';
   let showSolids = true;
+  let showWater = true;
+  let showO2Overlay = true;
   let solidOpacity = 0.35;
   let sliceEnabled = false;
   let sliceAxis = 'y';
@@ -163,6 +165,7 @@ export function createFieldView(canvas, overlayEl = null) {
   let sliceTex = null;
 
   let cachedBytes = null;
+  let cachedO2Bytes = null;
   let cachedMask = null;
   let activeWeightBlur = null;
   let blurA = null;
@@ -200,6 +203,8 @@ export function createFieldView(canvas, overlayEl = null) {
     uniform vec3 uLightDir;
     uniform vec3 uFillDir;
     uniform bool uShowSolid;
+    uniform bool uShowWater;
+    uniform bool uShowO2Overlay;
     uniform bool uIsoMode;
     uniform float uSolidDensity;
     uniform bool uSlice;
@@ -262,7 +267,7 @@ export function createFieldView(canvas, overlayEl = null) {
 
           // Check liquid water isosurface crossing FIRST so solid doesn't bleed ahead of surface
           float liq = texture(uField, uv).r;
-          if (liq >= isoLevel) {
+          if (uShowWater && liq >= isoLevel) {
             // Sub-voxel exact 6-step binary bisection for mirror-smooth curved droplets!
             float tLo = (i == 0) ? enter : prevDist;
             float tHi = sampleT;
@@ -323,16 +328,32 @@ export function createFieldView(canvas, overlayEl = null) {
             break;
           }
 
+          float sVal = texture(uSolid, uv).r;
+          float stepNorm = ds * (64.0 / maxDim);
+
           // Translucent shaded dark-gray GDL fibers / CL carbon spheres in front of liquid
-          if (uShowSolid && uSolidDensity > 0.0005) {
-            float sVal = texture(uSolid, uv).r;
-            if (sVal > 0.28) {
-              float sLit = clamp(0.66 + (sVal - texture(uSolid, clamp(uv + sLightStep, 0.0, 1.0)).r) * 1.5, 0.34, 1.08);
-              vec3 solidCol = vec3(0.32, 0.35, 0.39) * sLit;
-              float stepNorm = ds * (64.0 / maxDim);
-              float sAlpha = 1.0 - pow(1.0 - clamp(smoothstep(0.28, 0.85, sVal) * uSolidDensity, 0.0, 0.85), stepNorm);
-              acc.rgb += (1.0 - acc.a) * sAlpha * solidCol;
-              acc.a += (1.0 - acc.a) * sAlpha;
+          if (uShowSolid && uSolidDensity > 0.0005 && sVal > 0.28) {
+            float sLit = clamp(0.66 + (sVal - texture(uSolid, clamp(uv + sLightStep, 0.0, 1.0)).r) * 1.5, 0.34, 1.08);
+            vec3 solidCol = vec3(0.32, 0.35, 0.39) * sLit;
+            float sAlpha = 1.0 - pow(1.0 - clamp(smoothstep(0.28, 0.85, sVal) * uSolidDensity, 0.0, 0.85), stepNorm);
+            acc.rgb += (1.0 - acc.a) * sAlpha * solidCol;
+            acc.a += (1.0 - acc.a) * sAlpha;
+          }
+
+          // Co-located volumetric O2 cloud inside dry open gas pores (shows both rich amber supply & indigo hypoxic wakes!)
+          if (uShowO2Overlay && acc.a < 0.96 && liq < 0.46 && sVal < 0.42) {
+            float o2v = texture(uEnv, uv).r;
+            float dryMask = (1.0 - smoothstep(0.24, 0.46, liq)) * (1.0 - smoothstep(0.22, 0.42, sVal));
+            if (dryMask > 0.05) {
+              // Warm amber-orange (rich O2) -> emerald (mid O2) -> vivid deep indigo (flooded hypoxic wake)
+              vec3 o2Col = texture(uLut, vec2(o2v, 0.5)).rgb;
+              float wisp = mistWisp(uv);
+              float baseDens = uShowWater ? 0.030 : 0.110;
+              float emph = 0.56 + 0.66 * pow(o2v, 0.85) + 0.56 * pow(1.0 - o2v, 2.2);
+              float dens = baseDens * emph * dryMask * wisp;
+              float oAlpha = 1.0 - pow(1.0 - clamp(dens, 0.0, 0.72), stepNorm);
+              acc.rgb += (1.0 - acc.a) * oAlpha * o2Col;
+              acc.a += (1.0 - acc.a) * oAlpha;
             }
           }
 
@@ -532,7 +553,7 @@ export function createFieldView(canvas, overlayEl = null) {
     const keyObj = new THREE.Vector3(-0.35, 0.80, 0.52).normalize().applyQuaternion(invQ).normalize();
     const fillObj = new THREE.Vector3(0.55, -0.30, 0.65).normalize().applyQuaternion(invQ).normalize();
 
-    const fDir = FLOW_DIRS[activeFieldId] || [1, 0, 0];
+    const fDir = (isIsoMode && twoPhaseMeta?.coupledO2) ? [1, 0, 0] : (FLOW_DIRS[activeFieldId] || [1, 0, 0]);
     uniforms = {
       uField: { value: fieldTex },
       uSolid: { value: solidTex },
@@ -544,6 +565,8 @@ export function createFieldView(canvas, overlayEl = null) {
       uLightDir: { value: keyObj },
       uFillDir: { value: fillObj },
       uShowSolid: { value: showSolids },
+      uShowWater: { value: showWater },
+      uShowO2Overlay: { value: isIsoMode && Boolean(twoPhaseMeta?.coupledO2) && showO2Overlay },
       uIsoMode: { value: isIsoMode },
       uSolidDensity: { value: solidOpacity * (isIsoMode ? 0.25 : 0.28) },
       uSlice: { value: sliceEnabled },
@@ -665,6 +688,7 @@ export function createFieldView(canvas, overlayEl = null) {
     mountCadCallouts(studio, overlayEl, {
       modelId,
       L, H, W,
+      dx: structure.dx,
       isTwoPhase: false,
       xMpl0: structure.zones?.xMpl0 ?? null,
     });
@@ -674,7 +698,7 @@ export function createFieldView(canvas, overlayEl = null) {
    * Enter Glossy 3D Liquid Water Isosurface Mode for a real Shan-Chen two-phase bundle
    * (GDL Fig. 3-2a, CL Fig. 4-2, or Overview half-rib/half-channel flooding).
    */
-  function setTwoPhaseScene(bundle, initialFrameBytes, { fitCam = true } = {}) {
+  function setTwoPhaseScene(bundle, initialFrameBytes, { fitCam = true, initialO2Bytes = null } = {}) {
     clear();
     twoPhaseMeta = bundle;
     const { L, H, W, solid, orientation } = bundle;
@@ -684,9 +708,11 @@ export function createFieldView(canvas, overlayEl = null) {
 
     cachedMask = new Uint8Array(N);
     cachedBytes = new Uint8Array(N);
+    cachedO2Bytes = bundle.coupledO2 ? new Uint8Array(N) : null;
     for (let i = 0; i < N; i += 1) {
       cachedMask[i] = solid[i] ? 255 : 128;
       cachedBytes[i] = initialFrameBytes ? initialFrameBytes[i] : 0;
+      if (cachedO2Bytes && initialO2Bytes) cachedO2Bytes[i] = initialO2Bytes[i];
     }
 
     // Crisp softly-antialiased solid skeleton texture (exact fibers/spheres!)
@@ -702,8 +728,9 @@ export function createFieldView(canvas, overlayEl = null) {
     updateIsoDisplayBytes(cachedBytes);
     fieldTex = makeR8Tex3D(mistBytes.slice(), L, H, W);
     solidTex = makeR8Tex3D(solidBytes, L, H, W);
-    envTex = makeR8Tex3D(new Uint8Array(N).fill(255), L, H, W);
-    lutTex = buildLutTexture('h2o');
+    envTex = makeR8Tex3D(cachedO2Bytes ? cachedO2Bytes.slice() : new Uint8Array(N).fill(255), L, H, W);
+    // Warm-to-cool O2 LUT contrasts dramatically with bright cyan glossy liquid water!
+    lutTex = buildLutTexture(bundle.coupledO2 ? 'o2' : 'h2o');
 
     buildCommonMeshes(L, H, W, true, orientation || 'horizontal');
     labelsGroup = createBoundarySlabs3D({
@@ -716,6 +743,7 @@ export function createFieldView(canvas, overlayEl = null) {
     mountCadCallouts(studio, overlayEl, {
       modelId: bundle.modelId,
       L, H, W,
+      dx: bundle.dx,
       isTwoPhase: true,
       xBuf1: bundle.xBuf1 ?? null,
       xMpl0: bundle.xMpl0 ?? null,
@@ -727,7 +755,7 @@ export function createFieldView(canvas, overlayEl = null) {
     }
   }
 
-  function setTwoPhaseFrame(frameBytes) {
+  function setTwoPhaseFrame(frameBytes, o2Bytes = null) {
     if (!twoPhaseMeta || !fieldTex || !frameBytes) return;
     const N = activeDims.L * activeDims.H * activeDims.W;
     if (frameBytes.length !== N) return;
@@ -735,6 +763,11 @@ export function createFieldView(canvas, overlayEl = null) {
     updateIsoDisplayBytes(frameBytes);
     fieldTex.image.data.set(mistBytes);
     fieldTex.needsUpdate = true;
+    if (cachedO2Bytes && envTex && o2Bytes && o2Bytes.length === N) {
+      cachedO2Bytes.set(o2Bytes);
+      envTex.image.data.set(o2Bytes);
+      envTex.needsUpdate = true;
+    }
     syncSlice();
   }
 
@@ -754,7 +787,10 @@ export function createFieldView(canvas, overlayEl = null) {
     const worldPos = pos + 0.5 - dimLen / 2;
 
     const isIso = !!twoPhaseMeta;
+    const hasCoupledO2 = isIso && Boolean(twoPhaseMeta?.coupledO2);
     uniforms.uShowSolid.value = showSolids;
+    uniforms.uShowWater.value = showWater;
+    uniforms.uShowO2Overlay.value = hasCoupledO2 && showO2Overlay;
     uniforms.uSolidDensity.value = solidOpacity * (isIso ? 0.25 : 0.28);
     uniforms.uSlice.value = sliceEnabled;
     uniforms.uSliceNormal.value.set(sliceAxis === 'x' ? 1 : 0, sliceAxis === 'y' ? 1 : 0, sliceAxis === 'z' ? 1 : 0);
@@ -782,9 +818,14 @@ export function createFieldView(canvas, overlayEl = null) {
         } else if (m > 64) {
           const t = cachedBytes[i] / 255;
           if (isIso) {
-            // Crisp liquid-cyan vs open-gas slice matching Thesis Fig. 4-17!
-            if (t >= 0.5) { rgba[o] = 10; rgba[o + 1] = 188; rgba[o + 2] = 224; }
-            else { rgba[o] = 238; rgba[o + 1] = 243; rgba[o + 2] = 247; }
+            if (showWater && t >= 0.5) {
+              rgba[o] = 10; rgba[o + 1] = 188; rgba[o + 2] = 224;
+            } else if (hasCoupledO2 && showO2Overlay && cachedO2Bytes) {
+              const rgb = sampleSpeciesLut('o2', cachedO2Bytes[i] / 255);
+              rgba[o] = Math.round(rgb[0]); rgba[o + 1] = Math.round(rgb[1]); rgba[o + 2] = Math.round(rgb[2]);
+            } else {
+              rgba[o] = 238; rgba[o + 1] = 243; rgba[o + 2] = 247;
+            }
             rgba[o + 3] = 255;
           } else {
             const rgb = sampleSpeciesLut(activeFieldId, t);
@@ -845,6 +886,8 @@ export function createFieldView(canvas, overlayEl = null) {
       if (!twoPhaseMeta) needRebuild = true;
     }
     if (opts.showSolids !== undefined) showSolids = !!opts.showSolids;
+    if (opts.showWater !== undefined) showWater = !!opts.showWater;
+    if (opts.showO2Overlay !== undefined) showO2Overlay = !!opts.showO2Overlay;
     if (opts.solidOpacity !== undefined) solidOpacity = Math.max(0, Math.min(1, Number(opts.solidOpacity)));
     if (opts.sliceEnabled !== undefined) sliceEnabled = !!opts.sliceEnabled;
     if (opts.sliceAxis) sliceAxis = opts.sliceAxis;
