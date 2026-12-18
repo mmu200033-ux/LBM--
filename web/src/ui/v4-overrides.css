@@ -1,0 +1,234 @@
+/* V4 Coupled Workbench Layout Extensions (builds cleanly on V3 style.css tokens) */
+
+.v4-main {
+  max-width: 1580px;
+  margin: 0 auto;
+  padding: 12px 16px 20px;
+}
+
+.cond-pill {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #334155;
+  background: #f1f5f9;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+
+.audit-pill {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 4px 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+}
+.audit-pill.ok {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+.audit-pill.warn {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.v4-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.layer-toggles {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 10px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.layer-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+  cursor: pointer;
+  user-select: none;
+}
+
+.layer-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  border: 1px solid rgba(15, 23, 42, 0.2);
+}
+
+.mono-val {
+  font-family: var(--mono);
+  font-size: 11px;
+  min-width: 28px;
+  display: inline-block;
+}
+
+.cam-group {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.speed-select {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  background: var(--surface-sub);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.v4-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 14px;
+  padding: 12px;
+  align-items: stretch;
+}
+
+.v4-stage-wrap {
+  position: relative;
+  min-height: 620px;
+  height: calc(100vh - 230px);
+  max-height: 780px;
+  background: #f1f3f5;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+#coupled-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.v4-field-legend {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 8px;
+  padding: 7px 12px;
+  pointer-events: none;
+}
+
+.leg-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.leg-item strong {
+  display: block;
+  font-size: 11.5px;
+  color: #0f172a;
+}
+
+.leg-item span {
+  display: block;
+  font-size: 10.5px;
+  color: #475569;
+}
+
+.leg-swatch {
+  width: 22px;
+  height: 16px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+}
+
+.sw-liquid {
+  background: radial-gradient(circle at 32% 30%, #e0f9ff 0%, #06b6d4 52%, #0e7490 100%);
+}
+.sw-vapor {
+  background: linear-gradient(90deg, rgba(139, 92, 246, 0.25), rgba(139, 92, 246, 0.85) 70%, #ffffff 100%);
+}
+.sw-o2 {
+  background: linear-gradient(90deg, #312e81 0%, #0284c7 30%, #10b981 60%, #ea580c 100%);
+}
+
+.v4-right {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chart-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px 6px;
+}
+
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.chart-head code {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.v4-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.v4-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.v4-kpi-grid .diag-box small {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: #64748b;
+}
+
+@media (max-width: 1120px) {
+  .v4-body {
+    grid-template-columns: 1fr;
+  }
+  .v4-stage-wrap {
+    height: 540px;
+  }
+}

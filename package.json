@@ -1,11 +1,10 @@
 {
-  "name": "pemfc-lbm-3d-lab",
-  "version": "1.0.0",
+  "name": "h1-lbm-replay",
+  "version": "4.0.0",
   "private": true,
   "type": "module",
-  "description": "Multi-layer 3D Pore-Scale Lattice Boltzmann Method (LBM) simulator & visualizer for PEMFC cathode (Flow Channel -> GDL -> MPL -> CL -> PEM), extensible to CO2RR.",
   "scripts": {
-    "serve": "node tools/serve.mjs",
-    "test": "node --test test"
+    "test": "node tools/verify.mjs",
+    "serve": "python -m http.server 8780 --bind 127.0.0.1"
   }
 }
